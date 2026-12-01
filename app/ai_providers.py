@@ -59,7 +59,7 @@ DEFAULT_SETTINGS = {
         "dj_name": "DJ-T",
         "personality": "",
         "speaking_style": "",
-        "frequency": "normal",
+        "frequency": "",
     },
     "weather": {
         "enabled": False,
@@ -275,8 +275,8 @@ def load_settings(conn, cfg: Config) -> dict:
         "none", "openai_speech", "openai_realtime", "chatterbox", "kokoro",
     }:
         settings["tts"]["fallback"] = "none"
-    if settings["persona"]["frequency"] not in {"low", "normal", "high"}:
-        settings["persona"]["frequency"] = "normal"
+    if settings["persona"]["frequency"] not in {"low", "normal", "high", ""}:
+        settings["persona"]["frequency"] = ""
     if not settings["weather"]["timezone"]:
         settings["weather"]["timezone"] = "UTC"
     settings["llm"]["enabled"] = bool(settings["llm"]["enabled"]) and settings["llm"]["provider"] != "none"
@@ -380,6 +380,10 @@ def save_secret(cfg: Config, target: str, api_key: str | None) -> str:
         raise ValueError("invalid credential target")
     directory = Path(cfg.data_dir) / "secrets"
     directory.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(directory, stat.S_IRWXU)
+    except OSError:
+        pass
     path = directory / f"ai_{target}.key"
     if not api_key:
         try:

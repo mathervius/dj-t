@@ -1587,7 +1587,7 @@ class CommentaryManager:
             self.enabled = bool(persona.get("commentary_enabled"))
             self.weather_enabled = bool(weather.get("enabled"))
             self.weather_zip = str(weather.get("zip") or "")
-            self.frequency = str(persona.get("frequency") or "normal")
+            self.frequency = str(persona.get("frequency") or "")
             self.cfg = replace(
                 self.cfg,
                 commentary_weather_zip=self.weather_zip,
@@ -1608,6 +1608,8 @@ class CommentaryManager:
         pref["weather_enabled"] = bool(pref["weather_enabled"] and self.weather_enabled)
         if not pref.get("weather_zip"):
             pref["weather_zip"] = self.weather_zip
+        if self.frequency in {"low", "normal", "high"}:
+            pref["frequency"] = self.frequency
         return pref
 
     def _run(self):

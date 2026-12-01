@@ -44,7 +44,7 @@ identity. No provider is configured by default.
 | `DJT_AI_DJ_NAME` | `DJ-T` | Display name/persona |
 | `DJT_AI_PERSONALITY` | empty | Optional personality instructions |
 | `DJT_AI_SPEAKING_STYLE` | empty | Optional speaking-style instructions |
-| `DJT_AI_FREQUENCY` | `normal` | `low`, `normal`, `high` |
+| `DJT_AI_FREQUENCY` | empty | `low`, `normal`, `high`; empty preserves per-session choices |
 | `DJT_LLM_ENABLED` | `0` | Optional LLM |
 | `DJT_LLM_PROVIDER` | `none` | `openai_compatible`, `ollama`, `commandcode` |
 | `DJT_LLM_ENDPOINT` | empty | Provider base/full endpoint |

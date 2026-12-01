@@ -266,3 +266,57 @@ def test_provider_switch_reloads_commentary_tts_without_restart(station_library,
     finally:
         manager.stop()
         conn.close()
+
+
+def test_legacy_tts_environment_settings_map_to_generic_providers(station_library):
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(
+            station_library,
+            commentary_tts_primary="chatterbox_reference",
+            commentary_tts_fallback="openai_marin",
+            commentary_tts_url="http://tts.invalid:8188",
+            commentary_chatterbox_reference="reference.wav",
+            commentary_openai_model="realtime-model",
+            commentary_openai_voice="voice-a",
+        )
+        loaded = ai_providers.load_settings(conn, cfg)
+        assert loaded["settings"]["tts"]["provider"] == "chatterbox"
+        assert loaded["settings"]["tts"]["fallback"] == "openai_realtime"
+        assert loaded["settings"]["tts"]["reference"] == "reference.wav"
+        assert loaded["settings"]["tts"]["endpoint"] == "http://tts.invalid:8188"
+        assert loaded["settings"]["tts"]["enabled"] is True
+    finally:
+        conn.close()
+
+
+def test_commentary_generation_uses_provider_and_cache(station_library, monkeypatch):
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(station_library)
+        ai_providers.save_settings(conn, {
+            "llm": {"enabled": True, "provider": "openai_compatible",
+                    "endpoint": "http://provider.invalid/v1",
+                    "model": "small", "timeout": 10},
+            "persona": {"commentary_enabled": True,
+                        "dj_name": "Night Shift",
+                        "personality": "Calm and curious",
+                        "speaking_style": "Short sentences"},
+        })
+        calls = {"n": 0}
+        def fake_json(url, **kwargs):
+            calls["n"] += 1
+            return {"choices": [{"message": {"content": json.dumps({
+                "script": "A calm night shift continues with another record worth hearing, followed by a second selection that keeps the station moving without getting in the way."
+            })}}]}
+        monkeypatch.setattr(ai_providers, "_http_json", fake_json)
+        context = {"station": "Test", "up_next": []}
+        text, source = commentary.generate_dj_text(conn, context, cfg)
+        assert text.startswith("A calm night shift")
+        assert source["source"] == "openai_compatible"
+        text2, source2 = commentary.generate_dj_text(conn, context, cfg)
+        assert text2 == text
+        assert source2["cached"] is True
+        assert calls["n"] == 1
+    finally:
+        conn.close()
