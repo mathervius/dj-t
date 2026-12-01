@@ -1,0 +1,22 @@
+DJ-T
+Copyright (C) 2026 DJ-T contributors
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with
+this program. If not, see <https://www.gnu.org/licenses/>.
+
+DJ-T is an independent project. It is not affiliated with or endorsed by any
+music metadata provider, chart publisher, TTS provider, LLM provider, or music
+service mentioned in the documentation.
+
+The application can connect to optional third-party services chosen and
+configured by the operator. Those services and their content remain subject to
+their own terms and licenses. See THIRD_PARTY_NOTICES.md and docs/LICENSING.md.

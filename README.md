@@ -1,0 +1,79 @@
+# DJ-T
+
+DJ-T is a self-hosted music radio server. It indexes a local music library and
+serves a continuous, server-owned radio experience to the bundled web player
+and compatible native clients.
+
+This repository is the **public server baseline**. The native iOS source is
+kept separately for now.
+
+## Features
+
+- Local music library scanning and metadata extraction
+- SQLite-backed catalog, stations, queues, and play history
+- Server-paced/client-paced playback and finite-file audio delivery
+- Optional metadata enrichment and lyrics lookup
+- Optional AI commentary, weather, and TTS through operator-configured
+  providers
+- Admin web UI for users, stations, metadata, enrichment, and active listeners
+- Single all-in-one container; no external database, broker, or inference
+  service required
+
+## Quick start
+
+1. Copy `.env.example` to `.env` and set `MUSIC_DIR` and `DATA_DIR`.
+2. Put your music library in `MUSIC_DIR` (mounted read-only at `/music`).
+3. Build and start:
+
+```sh
+docker compose up -d --build
+```
+
+4. Open `http://127.0.0.1:8080/` and create the first administrator through the
+   web setup flow, then sign in and scan/choose stations.
+
+The first run has no configured AI/TTS provider and no default weather location.
+Music playback, scanning, stations, metadata, and the web UI work without any
+cloud service.
+
+## Configuration
+
+See `.env.example` and `docs/CONFIGURATION.md`.
+
+Important:
+
+- `/music` must contain your library and is mounted read-only.
+- `/data` holds SQLite, artwork, caches, and backups; keep it on local disk.
+- If enrichment is enabled, set a real contact URL or email in
+  `DJT_ENRICH_CONTACT`.
+- Optional LLM/TTS configuration is not required for playback. Configure only
+  providers you are authorized to use.
+- Never commit `.env`, credentials, databases, downloaded lyrics, or provider
+  response caches.
+
+## Development
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest -q
+```
+
+The runtime image installs only `requirements.txt`.
+
+## Security
+
+This is a hobby/self-hosted project, not a hardened multi-tenant SaaS platform.
+Do not expose the container directly to the public internet. Use a trusted
+HTTPS reverse proxy, keep the admin interface private, and review
+`SECURITY.md` before deployment.
+
+## Licensing
+
+DJ-T is distributed under **GPL-3.0-or-later**. See `LICENSE`, `NOTICE`,
+`THIRD_PARTY_NOTICES.md`, and `docs/LICENSING.md` for dependency, FFmpeg,
+chart-data, and corresponding-source obligations.
+
+The public source does not include production data, personal voice assets,
+credentials, downloaded lyrics, or owner infrastructure details.

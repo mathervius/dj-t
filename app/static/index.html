@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="description" content="DJ-T — self-hosted radio">
+  <title>DJ-T</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/static/style.css?v=m6.9.0">
+</head>
+<body>
+  <div id="app" class="app">
+    <header class="topbar">
+      <button id="sidebar-toggle" class="icon-button" type="button"
+              aria-label="Toggle stations" aria-controls="station-sidebar" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+      <div class="brand" aria-label="DJ-T">
+        <span class="mark" aria-hidden="true">✳</span>
+        <span class="brand-name">DJ-T</span>
+        <span class="tag">RADIO</span>
+      </div>
+      <div class="topbar-end">
+        <span id="conn" class="conn" role="status">connecting…</span>
+        <div class="profile-wrap">
+          <button id="profile-button" class="profile-button" type="button"
+                  aria-haspopup="true" aria-expanded="false" aria-controls="profile-menu">
+            <span id="profile-avatar" class="avatar" aria-hidden="true">M</span>
+            <span id="profile-name" class="profile-name">Account</span>
+            <svg class="chevron" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div id="profile-menu" class="profile-menu" role="menu" hidden>
+            <div class="profile-head">
+              <span id="menu-avatar" class="avatar large" aria-hidden="true">M</span>
+              <div class="profile-head-copy">
+                <strong id="menu-name">Account</strong>
+                <span id="menu-role" class="muted">Signed in</span>
+              </div>
+            </div>
+            <div class="menu-sep"></div>
+            <button class="menu-item" type="button" role="menuitem" data-account-panel="account">
+              <span>Account information</span>
+            </button>
+            <button class="menu-item" type="button" role="menuitem" data-account-panel="weather">
+              <span>Weather preferences</span>
+            </button>
+            <button class="menu-item" type="button" role="menuitem" data-account-panel="password">
+              <span>Change password</span>
+            </button>
+            <button id="metadata-menu" class="menu-item" type="button" role="menuitem" hidden>
+              <span>Metadata control center</span>
+            </button>
+            <button id="streamers-menu" class="menu-item" type="button" role="menuitem" hidden>
+              <span>Active Streamers</span>
+            </button>
+            <button id="admin-menu" class="menu-item" type="button" role="menuitem" data-account-panel="admin" hidden>
+              <span>Admin users</span>
+            </button>
+            <div class="menu-sep"></div>
+            <button id="logout" class="menu-item danger" type="button" role="menuitem">Sign out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="shell">
+      <aside id="station-sidebar" class="station-sidebar" aria-label="Stations">
+        <div class="sidebar-head">
+          <div>
+            <div class="eyebrow">Your radio</div>
+            <h2>Stations</h2>
+          </div>
+          <button id="sidebar-collapse" class="icon-button subtle" type="button" aria-label="Collapse stations">
+            <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+
+        <div class="station-composer">
+          <label class="composer-label" for="station-prompt">Describe what you want to hear</label>
+          <textarea id="station-prompt" rows="3" maxlength="500"
+                    placeholder="Try: 70s, 80s and 90s pop · 80s metal like Iron Maiden · Surprise me with something that melts my face"></textarea>
+          <div class="composer-actions">
+            <button id="station-create-play" class="primary" type="button">Create &amp; Play</button>
+            <button id="station-surprise" class="ghost" type="button">Surprise Me</button>
+          </div>
+          <button id="station-advanced-toggle" class="text-button composer-advanced-toggle"
+                  type="button" aria-expanded="false" aria-controls="station-advanced">Advanced options</button>
+          <div id="station-advanced" class="station-advanced" hidden>
+            <label>Discovery
+              <select id="station-discovery">
+                <option value="0">Off</option>
+                <option value="1">Low</option>
+                <option value="2">Medium</option>
+                <option value="3">High</option>
+              </select>
+            </label>
+            <label class="switch-row safe-switch-row">
+              <input id="station-safe" type="checkbox">
+              <span>
+                <strong>Work-safe</strong>
+                <span class="muted">ON: verified-safe tracks only. OFF: no safety exclusion.</span>
+              </span>
+            </label>
+          </div>
+          <div id="station-create-status" class="form-error" role="status"></div>
+        </div>
+
+        <label class="station-search">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <input id="station-search" type="search" placeholder="Search stations" autocomplete="off" aria-label="Search stations">
+        </label>
+
+        <nav id="station-list" class="station-list" aria-label="Saved stations"></nav>
+        <div class="sidebar-foot">Shared station library</div>
+      </aside>
+
+      <div id="sidebar-scrim" class="sidebar-scrim" hidden></div>
+
+      <main class="main">
+        <div class="player-shell">
+          <section id="player-card" class="player-card" aria-label="Now playing">
+            <div class="now-topline">
+              <div class="now-station">
+                <span id="source-label" class="eyebrow">DJ-T RADIO</span>
+                <button id="leave-station" class="text-button" type="button" hidden>Leave station</button>
+              </div>
+              <span id="now-badge" class="now-badge" hidden>Commentary</span>
+            </div>
+
+            <div id="art" class="art placeholder" aria-hidden="true">
+              <span id="art-initials">♪</span>
+            </div>
+
+            <div class="track-copy">
+              <h1 id="now-title" class="now-title">Nothing playing</h1>
+              <p id="now-artist" class="now-artist">Pick a station to start listening</p>
+              <p id="now-detail" class="now-detail"></p>
+            </div>
+
+            <audio id="audio" preload="auto"></audio>
+
+            <div class="seek-row">
+              <span id="seek-now" class="seek-time">0:00</span>
+              <input id="seek" type="range" min="0" max="0" step="0.1" value="0"
+                     aria-label="Seek within current track" disabled>
+              <span id="seek-duration" class="seek-time">0:00</span>
+            </div>
+
+            <div class="controls" role="group" aria-label="Playback controls">
+              <button id="prev" class="round secondary" type="button" aria-label="Previous track">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M19 5v14l-9-7zM5 5h2v14H5z" fill="currentColor"/></svg>
+              </button>
+              <button id="play" class="round" type="button" aria-label="Play">
+                <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+              </button>
+              <button id="skip" class="round secondary" type="button" aria-label="Next track">
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 5v14l9-7zM16 5h2v14h-2z" fill="currentColor"/></svg>
+              </button>
+            </div>
+
+            <div class="player-footer">
+              <div id="status" class="status" role="status">Ready</div>
+              <label class="volume">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 10v4h3l4 3V7L8 10H5zM16 9.5a4 4 0 0 1 0 5M18.5 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <input id="volume" type="range" min="0" max="1" step="0.01" value="0.9" aria-label="Volume">
+              </label>
+            </div>
+          </section>
+
+          <section id="upnext-panel" class="upnext-panel" aria-label="Up Next">
+            <button id="upnext-toggle" class="upnext-toggle" type="button" aria-expanded="true" aria-controls="queue">
+              <span class="upnext-title">
+                <span class="eyebrow">Queue</span>
+                <strong>Up Next</strong>
+              </span>
+              <span class="upnext-count-wrap">
+                <span id="queue-count" class="queue-count">0</span>
+                <svg class="chevron" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+            </button>
+            <ol id="queue" class="queue"></ol>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <section id="metadata-screen" class="metadata-screen" hidden aria-label="Metadata control center">
+    <header class="metadata-topbar">
+      <div>
+        <div class="eyebrow">Administrator</div>
+        <h1>Metadata Control Center</h1>
+      </div>
+      <div class="metadata-top-actions">
+        <span id="metadata-coverage" class="metadata-badge"></span>
+        <button id="metadata-pause" class="ghost small" type="button">Pause</button>
+        <button id="metadata-retry" class="ghost small" type="button">Retry failed</button>
+        <button id="metadata-close" class="ghost small" type="button">Close</button>
+      </div>
+    </header>
+    <div id="metadata-message" class="form-error metadata-message" role="status"></div>
+    <section id="metadata-dashboard" class="metadata-dashboard" aria-live="polite">
+      <div class="metadata-dash-grid">
+        <div class="metadata-dash-card">
+          <div class="eyebrow">Automatic worker</div>
+          <div id="metadata-worker" class="metadata-dash-main">Checking…</div>
+        </div>
+        <div class="metadata-dash-card">
+          <div class="eyebrow">Today</div>
+          <div id="metadata-today" class="metadata-dash-main"></div>
+        </div>
+        <div class="metadata-dash-card">
+          <div class="eyebrow">Coverage</div>
+          <div id="metadata-coverage-cards" class="metadata-dash-main"></div>
+        </div>
+        <div class="metadata-dash-card">
+          <div class="eyebrow">External API</div>
+          <div id="metadata-api" class="metadata-dash-main"></div>
+        </div>
+      </div>
+      <div class="metadata-dash-lower">
+        <div class="metadata-dash-card"><div class="eyebrow">Queue / manual jobs</div><div id="metadata-dash-jobs"></div></div>
+        <div class="metadata-dash-card"><div class="eyebrow">Recent activity</div><div id="metadata-dash-recent"></div></div>
+      </div>
+    </section>
+    <section id="metadata-job" class="metadata-job" hidden aria-live="polite">
+      <div id="metadata-job-head" class="metadata-job-head"></div>
+      <div id="metadata-job-progress" class="metadata-job-progress"></div>
+    </section>
+    <div class="metadata-layout">
+      <aside class="metadata-sidebar">
+        <label class="metadata-search">
+          <input id="metadata-search" type="search" placeholder="Search artists" autocomplete="off" aria-label="Search artists">
+        </label>
+        <div class="metadata-coverage-summary" id="metadata-coverage-summary"></div>
+        <div class="metadata-actions metadata-library-actions">
+          <button class="ghost small" type="button" data-meta-action="library-enrich">Enrich library batch</button>
+          <button class="ghost small" type="button" data-meta-action="library-lyrics">Missing lyrics batch</button>
+        </div>
+        <div id="metadata-artists" class="metadata-list"></div>
+      </aside>
+      <main class="metadata-main">
+        <div id="metadata-browser" class="metadata-browser">
+          <div id="metadata-browser-head" class="metadata-browser-head">
+            <h2>Choose an artist</h2>
+            <p class="muted">Browse the collection, inspect lyrics, and correct metadata.</p>
+          </div>
+          <div class="metadata-browser-columns">
+            <section class="metadata-column">
+              <div class="metadata-column-head"><h3>Albums</h3><span id="metadata-album-count" class="muted"></span></div>
+              <div id="metadata-albums" class="metadata-card-list"></div>
+            </section>
+            <section class="metadata-column">
+              <div class="metadata-column-head"><h3>Tracks</h3><span id="metadata-track-count" class="muted"></span></div>
+              <div id="metadata-tracks" class="metadata-card-list"></div>
+            </section>
+          </div>
+        </div>
+        <section id="metadata-detail" class="metadata-detail" hidden></section>
+      </main>
+    </div>
+  </section>
+
+  <section id="streamers-screen" class="metadata-screen streamers-screen" hidden aria-label="Active Streamers">
+    <header class="metadata-topbar">
+      <div>
+        <div class="eyebrow">Administrator</div>
+        <h1>Active Streamers</h1>
+      </div>
+      <div class="metadata-top-actions">
+        <span id="streamers-refreshed" class="metadata-badge">Checking…</span>
+        <button id="streamers-close" class="ghost small" type="button">Close</button>
+      </div>
+    </header>
+    <div id="streamers-message" class="form-error streamers-message" role="status"></div>
+    <section class="streamers-content" aria-live="polite">
+      <div class="streamers-summary">
+        <div class="streamers-summary-card">
+          <div class="eyebrow">Active listeners</div>
+          <strong id="streamers-active">0</strong>
+        </div>
+        <div class="streamers-summary-card">
+          <div class="eyebrow">Currently streaming</div>
+          <strong id="streamers-playing">0</strong>
+        </div>
+        <div class="streamers-summary-card">
+          <div class="eyebrow">Recently active</div>
+          <strong id="streamers-recent">0</strong>
+        </div>
+        <div class="streamers-summary-card problem">
+          <div class="eyebrow">Suspected playback problems</div>
+          <strong id="streamers-problems">0</strong>
+        </div>
+      </div>
+      <div id="streamers-list" class="streamers-list"></div>
+      <p id="streamers-footnote" class="streamers-footnote"></p>
+    </section>
+  </section>
+
+  <div id="login-screen" class="login-screen" hidden>
+    <form id="login-form" class="login-card">
+      <div class="login-brand"><span class="mark">✳</span> DJ-T</div>
+      <h1 id="login-title">Sign in</h1>
+      <p id="login-sub" class="muted">Your self-hosted radio.</p>
+      <label>Username<input id="login-username" autocomplete="username" autocapitalize="none" aria-label="Username" required></label>
+      <label>Password<input id="login-password" type="password" autocomplete="current-password" aria-label="Password" required></label>
+      <label id="login-confirm-wrap" hidden>Confirm password<input id="login-confirm" type="password" autocomplete="new-password" aria-label="Confirm password"></label>
+      <div id="login-error" class="form-error" role="alert"></div>
+      <button id="login-submit" class="primary" type="submit">Sign In</button>
+    </form>
+  </div>
+
+  <div id="station-modal" class="modal" hidden>
+    <div class="modal-card compact" role="dialog" aria-modal="true" aria-labelledby="station-modal-title">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow">Station library</div>
+          <h2 id="station-modal-title">Edit station</h2>
+        </div>
+        <button id="station-modal-close" class="ghost small" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <label class="rename-only">Station name
+            <input id="station-name" type="text" maxlength="120"
+                   placeholder="Optional; generated if empty" autocomplete="off">
+          </label>
+          <label class="refine-only">Describe the change
+            <textarea id="station-refine" rows="3" maxlength="500"
+                      placeholder="Make this heavier · More 80s, less 90s · Add bands similar to Alice in Chains"></textarea>
+          </label>
+        </div>
+        <div id="station-effective-summary" class="station-summary refine-only"></div>
+        <div id="station-name-warning" class="station-name-warning" hidden></div>
+        <div id="station-criteria" class="station-criteria refine-only" aria-live="polite"></div>
+        <div class="form-row edit-controls refine-only">
+          <label>Discovery
+            <select id="station-edit-discovery">
+              <option value="0">Off</option>
+              <option value="1">Low</option>
+              <option value="2">Medium</option>
+              <option value="3">High</option>
+            </select>
+          </label>
+          <label class="switch-row safe-switch-row" id="station-edit-safe-row">
+            <input id="station-edit-safe-toggle" type="checkbox">
+            <span>
+              <strong id="station-edit-safe-label">Work-safe: OFF</strong>
+              <span id="station-edit-safe-note" class="muted">No safety exclusion.</span>
+            </span>
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button id="station-cancel" class="ghost" type="button">Cancel</button>
+          <button id="station-create" class="primary" type="button">Apply change</button>
+        </div>
+        <div id="station-status" class="form-error" role="status"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="account-modal" class="modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="account-title">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow">Profile</div>
+          <h2 id="account-title">Account</h2>
+        </div>
+        <button id="account-close" class="ghost small" type="button">Close</button>
+      </div>
+      <div class="account-tabs" role="tablist" aria-label="Account settings">
+        <button class="account-tab active" type="button" data-account-tab="account" role="tab" aria-selected="true">Account</button>
+        <button class="account-tab" type="button" data-account-tab="weather" role="tab" aria-selected="false">Weather</button>
+        <button class="account-tab" type="button" data-account-tab="password" role="tab" aria-selected="false">Password</button>
+        <button id="admin-tab" class="account-tab" type="button" data-account-tab="admin" role="tab" aria-selected="false" hidden>Users</button>
+      </div>
+      <div class="modal-body">
+        <section id="panel-account" class="account-panel" role="tabpanel">
+          <div class="account-hero">
+            <span id="account-avatar" class="avatar xlarge" aria-hidden="true">M</span>
+            <div>
+              <strong id="account-username">—</strong>
+              <span id="account-role" class="muted">Signed in</span>
+            </div>
+          </div>
+          <dl class="account-facts">
+            <div><dt>Account</dt><dd id="account-username-copy">—</dd></div>
+            <div><dt>Role</dt><dd id="account-role-copy">—</dd></div>
+            <div><dt>Playback session</dt><dd id="account-session">—</dd></div>
+          </dl>
+          <p class="muted small-copy">Playback stays independent on each device. Stations are shared with everyone signed in.</p>
+        </section>
+
+        <section id="panel-weather" class="account-panel" role="tabpanel" hidden>
+          <div class="panel-heading">
+            <h3>Weather &amp; commentary</h3>
+            <p class="muted">Commentary stays on. Weather announcements can be adjusted here.</p>
+          </div>
+          <label class="switch-row">
+            <input id="weather-enabled" type="checkbox">
+            <span>
+              <strong>Weather announcements</strong>
+              <span class="muted">At the top of the hour, when available.</span>
+            </span>
+          </label>
+          <label class="field">Weather ZIP
+            <input id="weather-zip" type="text" inputmode="numeric" pattern="[0-9]{5}" maxlength="5" autocomplete="postal-code" placeholder="ZIP code">
+          </label>
+          <div class="modal-actions left">
+            <button id="weather-save" class="primary" type="button">Save DJ preferences</button>
+          </div>
+          <div id="weather-status" class="form-error" role="status"></div>
+        </section>
+
+        <section id="panel-password" class="account-panel" role="tabpanel" hidden>
+          <div class="panel-heading">
+            <h3>Change password</h3>
+            <p class="muted">Use at least 8 characters. Other signed-in devices will be signed out.</p>
+          </div>
+          <form id="password-form" class="form-grid">
+            <label>Current password
+              <input id="current-password" type="password" autocomplete="current-password" required>
+            </label>
+            <label>New password
+              <input id="new-password" type="password" autocomplete="new-password" minlength="8" required>
+            </label>
+            <label>Confirm new password
+              <input id="confirm-password" type="password" autocomplete="new-password" minlength="8" required>
+            </label>
+            <div class="modal-actions left">
+              <button class="primary" type="submit">Update password</button>
+            </div>
+            <div id="password-status" class="form-error" role="status"></div>
+          </form>
+        </section>
+
+        <section id="panel-admin" class="account-panel" role="tabpanel" hidden>
+          <div class="panel-heading">
+            <h3>Users</h3>
+            <p class="muted">Manage local accounts and login sessions.</p>
+          </div>
+          <form id="user-add" class="user-add">
+            <input id="user-name" placeholder="Username" autocomplete="off" aria-label="New username" required>
+            <input id="user-password" type="password" placeholder="Temporary password" autocomplete="new-password" aria-label="Temporary password" required>
+            <label class="inline-check"><input id="user-admin" type="checkbox" aria-label="Administrator"> Admin</label>
+            <button class="primary small" type="submit">Add user</button>
+          </form>
+          <div id="user-list" class="user-list"></div>
+          <div id="settings-status" class="form-error" role="status"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=m6.9.0" defer></script>
+</body>
+</html>

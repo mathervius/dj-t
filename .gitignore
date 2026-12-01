@@ -1,0 +1,45 @@
+# Private runtime data
+.env
+.env.*
+!.env.example
+/data/
+/music/
+/backups/
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.log
+
+# Private/project artifacts that must not be committed
+.research/
+auditions/
+AppStore/
+ios/
+.openchamber/
+compose.demo.yaml
+*.wav
+*.flac
+*.mp3
+*.m4a
+!app/static/silence.mp3
+*.ipa
+*.xcarchive
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
