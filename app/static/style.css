@@ -1263,3 +1263,24 @@ textarea { resize: vertical; line-height: 1.45; }
   .streamers-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .streamer-card { padding: 11px 12px; }
 }
+
+/* ---------- admin AI settings ---------- */
+.ai-message { padding: 0 22px; min-height: 0; max-height: 40px; overflow: auto; }
+.ai-content { min-height: 0; flex: 1; overflow: auto; padding: 16px 22px 40px; display: grid; gap: 10px; max-width: 1100px; }
+.ai-note { color: var(--muted); font-size: .76rem; line-height: 1.5; margin: 0 0 4px; }
+.ai-card { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 14px; }
+.ai-card-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 12px; }
+.ai-card-head h2 { font-size: 1rem; margin-top: 2px; }
+.ai-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.ai-grid label { display: grid; gap: 4px; color: var(--muted); font-size: .72rem; }
+.ai-grid input, .ai-grid select, .ai-grid textarea { width: 100%; }
+.ai-grid .wide { grid-column: 1 / -1; }
+.ai-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.ai-actions audio { max-width: 260px; height: 30px; }
+.switch-row.compact { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .74rem; }
+.switch-row.compact input { width: auto; }
+@media (max-width: 800px) {
+  .ai-content { padding: 12px 14px 30px; }
+  .ai-message { padding: 0 14px; }
+  .ai-grid { grid-template-columns: 1fr; }
+}

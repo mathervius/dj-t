@@ -7,7 +7,7 @@ native iOS client is intentionally maintained separately for now.
 
 | Path | Purpose | Distribution note |
 |---|---|---|
-| `app/` | FastAPI server, static PWA, database schema, scanner, playback, enrichment | GPL-3.0-or-later |
+| `app/` | FastAPI server, static PWA, database schema, scanner, playback, enrichment, AI provider adapters | GPL-3.0-or-later |
 | `app/data/billboard_music_charts.json.gz` | Derived chart evidence | GPL-3.0-or-later with provenance; see `docs/LICENSING.md` |
 | `app/data/CHART_SOURCES.md` | Chart source provenance and pinned commits | Retained in image |
 | `scripts/djt_backup.py` | SQLite backup/verify/restore helper | Included |
@@ -20,7 +20,7 @@ native iOS client is intentionally maintained separately for now.
 | `requirements-dev.txt` | Test/development dependencies | Included for contributors |
 | `pyproject.toml` | Project metadata and dependency groups | Included |
 | `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` | Project and dependency notices | Included |
-| `README.md`, `SECURITY.md`, `docs/` | Public documentation | Included |
+| `README.md`, `SECURITY.md`, `docs/` | Public documentation, including AI provider and licensing guidance | Included |
 
 ## Excluded
 

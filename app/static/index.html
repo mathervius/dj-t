@@ -54,6 +54,9 @@
             <button id="streamers-menu" class="menu-item" type="button" role="menuitem" hidden>
               <span>Active Streamers</span>
             </button>
+            <button id="ai-menu" class="menu-item" type="button" role="menuitem" hidden>
+              <span>AI providers</span>
+            </button>
             <button id="admin-menu" class="menu-item" type="button" role="menuitem" data-account-panel="admin" hidden>
               <span>Admin users</span>
             </button>
@@ -296,6 +299,99 @@
       <div id="streamers-list" class="streamers-list"></div>
       <p id="streamers-footnote" class="streamers-footnote"></p>
     </section>
+  </section>
+
+  <section id="ai-screen" class="metadata-screen ai-screen" hidden aria-label="AI provider settings">
+    <header class="metadata-topbar">
+      <div>
+        <div class="eyebrow">Administrator</div>
+        <h1>AI Providers</h1>
+      </div>
+      <div class="metadata-top-actions">
+        <span id="ai-status-badge" class="metadata-badge">Checking…</span>
+        <button id="ai-save" class="ghost small" type="button">Save settings</button>
+        <button id="ai-close" class="ghost small" type="button">Close</button>
+      </div>
+    </header>
+    <div id="ai-message" class="form-error ai-message" role="status"></div>
+    <div class="ai-content">
+      <p class="ai-note">No provider is enabled on a fresh installation. Environment variables take precedence over values saved here. Audio previews are generated only when you request one.</p>
+      <section class="ai-card">
+        <div class="ai-card-head"><div><div class="eyebrow">Text</div><h2>LLM / DJ commentary</h2></div>
+          <label class="switch-row compact"><input id="ai-llm-enabled" type="checkbox"><span>Enabled</span></label>
+        </div>
+        <div class="ai-grid">
+          <label>Provider<select id="ai-llm-provider">
+            <option value="none">Disabled</option>
+            <option value="openai_compatible">OpenAI-compatible</option>
+            <option value="ollama">Ollama (native API)</option>
+            <option value="commandcode">CommandCode-compatible</option>
+          </select></label>
+          <label>Endpoint<input id="ai-llm-endpoint" placeholder="http://host:11434 or https://host/v1" autocomplete="off"></label>
+          <label>Model<input id="ai-llm-model" placeholder="model name" list="ai-models" autocomplete="off"></label>
+          <label>API key<input id="ai-llm-key" type="password" placeholder="Leave blank to keep existing key" autocomplete="new-password"></label>
+          <label>Timeout seconds<input id="ai-llm-timeout" type="number" min="5" max="300" step="1"></label>
+          <label>Max response tokens<input id="ai-llm-max-tokens" type="number" min="16" max="4096" step="1"></label>
+          <label>Temperature<input id="ai-llm-temperature" type="number" min="0" max="2" step="0.05"></label>
+          <label>Top-p<input id="ai-llm-top-p" type="number" min="0.01" max="1" step="0.01"></label>
+        </div>
+        <div class="ai-actions">
+          <datalist id="ai-models"></datalist>
+          <button id="ai-llm-models" class="ghost small" type="button">Fetch models</button>
+          <button id="ai-llm-test" class="ghost small" type="button">Test connection</button>
+        </div>
+      </section>
+      <section class="ai-card">
+        <div class="ai-card-head"><div><div class="eyebrow">Speech</div><h2>TTS / voice</h2></div>
+          <label class="switch-row compact"><input id="ai-tts-enabled" type="checkbox"><span>Enabled</span></label>
+        </div>
+        <div class="ai-grid">
+          <label>Provider<select id="ai-tts-provider">
+            <option value="none">Disabled</option>
+            <option value="openai_speech">OpenAI-compatible speech</option>
+            <option value="openai_realtime">OpenAI Realtime</option>
+            <option value="chatterbox">Chatterbox / ComfyUI</option>
+            <option value="kokoro">Kokoro-compatible speech</option>
+          </select></label>
+          <label>Fallback provider<select id="ai-tts-fallback">
+            <option value="none">None</option>
+            <option value="openai_speech">OpenAI-compatible speech</option>
+            <option value="openai_realtime">OpenAI Realtime</option>
+            <option value="chatterbox">Chatterbox / ComfyUI</option>
+            <option value="kokoro">Kokoro-compatible speech</option>
+          </select></label>
+          <label>Endpoint<input id="ai-tts-endpoint" placeholder="http://host:8880/v1" autocomplete="off"></label>
+          <label>Model<input id="ai-tts-model" placeholder="model name" autocomplete="off"></label>
+          <label>Voice<input id="ai-tts-voice" placeholder="voice name" list="ai-voices" autocomplete="off"></label>
+          <label>Reference voice<input id="ai-tts-reference" placeholder="Provider-side reference filename (optional)" autocomplete="off"></label>
+          <label>API key<input id="ai-tts-key" type="password" placeholder="Leave blank to keep existing key" autocomplete="new-password"></label>
+          <label>Timeout seconds<input id="ai-tts-timeout" type="number" min="5" max="600" step="1"></label>
+          <label>Speed<input id="ai-tts-speed" type="number" min="0.25" max="4" step="0.05"></label>
+        </div>
+        <div class="ai-actions">
+          <datalist id="ai-voices"></datalist>
+          <button id="ai-tts-voices" class="ghost small" type="button">Fetch voices</button>
+          <button id="ai-tts-test" class="ghost small" type="button">Test connection</button>
+          <button id="ai-tts-preview" class="ghost small" type="button">Preview voice</button>
+          <audio id="ai-preview-audio" controls hidden></audio>
+        </div>
+      </section>
+      <section class="ai-card">
+        <div class="ai-card-head"><div><div class="eyebrow">Persona &amp; schedule</div><h2>DJ and weather</h2></div></div>
+        <div class="ai-grid">
+          <label>DJ name<input id="ai-dj-name" maxlength="80" placeholder="DJ-T"></label>
+          <label>Commentary frequency<select id="ai-frequency">
+            <option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option>
+          </select></label>
+          <label class="wide">Personality<textarea id="ai-personality" rows="2" maxlength="600" placeholder="Warm, curious, dryly funny"></textarea></label>
+          <label class="wide">Speaking style<textarea id="ai-speaking-style" rows="2" maxlength="600" placeholder="Relaxed FM host; no hype or catchphrases"></textarea></label>
+          <label class="switch-row compact"><input id="ai-commentary-enabled" type="checkbox"><span>Enable commentary</span></label>
+          <label class="switch-row compact"><input id="ai-weather-enabled" type="checkbox"><span>Enable weather announcements</span></label>
+          <label>Weather ZIP<input id="ai-weather-zip" maxlength="10" placeholder="ZIP code" autocomplete="postal-code"></label>
+          <label>Weather timezone<input id="ai-weather-timezone" maxlength="80" placeholder="America/New_York" autocomplete="off"></label>
+        </div>
+      </section>
+    </div>
   </section>
 
   <div id="login-screen" class="login-screen" hidden>

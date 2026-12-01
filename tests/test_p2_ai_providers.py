@@ -1,0 +1,268 @@
+from __future__ import annotations
+
+import json
+import shutil
+from dataclasses import replace
+
+from fastapi.testclient import TestClient
+
+from app import ai_providers, commentary
+from app.config import Config
+from app.db import connect
+from app.main import create_app
+
+
+def _cfg(library, **changes):
+    return replace(library, **changes)
+
+
+def test_ai_settings_persist_and_precedence(station_library):
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(station_library, commentary_weather_zip="90210",
+                   commentary_weather_timezone="UTC")
+        loaded = ai_providers.load_settings(conn, cfg)
+        assert loaded["settings"]["weather"]["zip"] == "90210"
+        assert loaded["settings"]["weather"]["enabled"] is True
+        ai_providers.save_settings(conn, {
+            "llm": {"enabled": True, "provider": "openai_compatible",
+                    "endpoint": "http://127.0.0.1:9999/v1", "model": "small"},
+            "persona": {"dj_name": "Night Shift", "frequency": "low"},
+        })
+        loaded = ai_providers.load_settings(conn, cfg)
+        assert loaded["settings"]["llm"]["provider"] == "openai_compatible"
+        assert loaded["settings"]["llm"]["model"] == "small"
+        assert loaded["settings"]["persona"]["dj_name"] == "Night Shift"
+        public = ai_providers.public_settings(conn, cfg)
+        assert "key_file" not in public["settings"]["llm"]
+        assert public["settings"]["llm"]["has_key"] is False
+    finally:
+        conn.close()
+
+
+def test_legacy_config_maps_to_provider_settings(station_library):
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(station_library,
+                   commentary_llm_endpoint="http://127.0.0.1:11434/v1",
+                   commentary_llm_model="legacy-model")
+        loaded = ai_providers.load_settings(conn, cfg)
+        assert loaded["settings"]["llm"]["provider"] == "openai_compatible"
+        assert loaded["settings"]["llm"]["model"] == "legacy-model"
+        assert loaded["settings"]["llm"]["enabled"] is True
+    finally:
+        conn.close()
+
+
+def test_openai_compatible_model_discovery_and_generation(station_library, monkeypatch):
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(station_library,
+                   commentary_llm_endpoint="http://provider.invalid/v1",
+                   commentary_llm_model="test-model")
+        loaded = ai_providers.load_settings(conn, cfg)
+        settings = loaded["settings"]
+        calls = []
+        def fake_json(url, **kwargs):
+            calls.append(url)
+            if url.endswith("/models"):
+                return {"data": [{"id": "model-a"}, {"id": "model-b"}]}
+            return {"choices": [{"message": {"content": '{"script": "hello"}'}}]}
+        monkeypatch.setattr(ai_providers, "_http_json", fake_json)
+        provider = ai_providers.build_llm(settings, cfg)
+        assert provider.models() == [
+            {"id": "model-a", "label": "model-a"},
+            {"id": "model-b", "label": "model-b"},
+        ]
+        assert provider.generate("system", "user") == '{"script": "hello"}'
+        assert any(url.endswith("/chat/completions") for url in calls)
+    finally:
+        conn.close()
+
+
+def test_ollama_native_generation_and_models(station_library, monkeypatch):
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(station_library,
+                   commentary_llm_endpoint="http://ollama.invalid:11434",
+                   commentary_llm_model="llama-test")
+        settings = ai_providers.load_settings(conn, cfg)["settings"]
+        settings["llm"]["provider"] = "ollama"
+        seen = []
+        def fake_json(url, **kwargs):
+            seen.append(url)
+            if url.endswith("/api/tags"):
+                return {"models": [{"name": "llama-test"}]}
+            return {"message": {"content": "ollama text"}}
+        monkeypatch.setattr(ai_providers, "_http_json", fake_json)
+        provider = ai_providers.build_llm(settings, cfg)
+        assert provider.models() == [{"id": "llama-test", "label": "llama-test"}]
+        assert provider.generate("system", "user") == "ollama text"
+        assert seen == ["http://ollama.invalid:11434/api/tags",
+                        "http://ollama.invalid:11434/api/chat"]
+    finally:
+        conn.close()
+
+
+def test_malformed_and_unavailable_provider_errors_are_sanitized(station_library, monkeypatch):
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(station_library,
+                   commentary_llm_endpoint="http://provider.invalid/v1",
+                   commentary_llm_model="test-model")
+        settings = ai_providers.load_settings(conn, cfg)["settings"]
+        provider = ai_providers.build_llm(settings, cfg)
+        monkeypatch.setattr(ai_providers, "_http_bytes", lambda *a, **k: b"not json")
+        try:
+            provider.generate("system", "user")
+        except ai_providers.ProviderError as exc:
+            assert "not JSON" in str(exc)
+        else:
+            raise AssertionError("expected malformed response error")
+        monkeypatch.setattr(ai_providers, "_http_bytes",
+                            lambda *a, **k: (_ for _ in ()).throw(
+                                ai_providers.ProviderError("provider transport timeout")))
+        try:
+            provider.generate("system", "user")
+        except ai_providers.ProviderError as exc:
+            assert "timeout" in str(exc)
+        else:
+            raise AssertionError("expected transport error")
+    finally:
+        conn.close()
+
+
+def test_openai_speech_tts_and_voice_discovery(station_library, monkeypatch):
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(station_library,
+                   commentary_tts_url="http://speech.invalid/v1",
+                   commentary_tts_primary="openai_speech")
+        settings = ai_providers.load_settings(conn, cfg)["settings"]
+        settings["tts"].update({"enabled": True, "provider": "openai_speech",
+                                "endpoint": "http://speech.invalid/v1",
+                                "model": "speech", "voice": "voice-a"})
+        monkeypatch.setattr(commentary, "_normalize_commentary_mp3",
+                            lambda source, target: shutil.copyfile(source, target))
+        monkeypatch.setattr(commentary, "_duration", lambda path: 1.5)
+        source = station_library.static_dir / "silence.mp3"
+        monkeypatch.setattr(ai_providers, "_http_bytes",
+                            lambda *a, **k: source.read_bytes())
+        monkeypatch.setattr(ai_providers, "_http_json",
+                            lambda *a, **k: {"voices": ["voice-a", "voice-b"]})
+        tts = ai_providers.build_tts(settings, cfg)
+        assert tts is not None
+        path, duration = tts.synthesize("hello", "test-voice")
+        assert path.is_file()
+        assert duration == 1.5
+        voices = ai_providers.discover_voices(settings, cfg)
+        assert [item["id"] for item in voices["items"]] == ["voice-a", "voice-b"]
+    finally:
+        conn.close()
+
+
+def test_admin_ai_endpoints_are_admin_only_and_persist(station_library):
+    cfg = _cfg(station_library, auth_required=True)
+    app = create_app(cfg)
+    admin = TestClient(app)
+    assert admin.post("/api/auth/bootstrap", json={
+        "username": "Admin", "password": "correct-horse-9",
+    }).status_code == 200
+    assert admin.post("/api/admin/users", json={
+        "username": "Listener", "password": "listener-pass-9", "is_admin": False,
+    }).status_code == 201
+    listener = TestClient(app)
+    assert listener.post("/api/auth/login", json={
+        "username": "Listener", "password": "listener-pass-9",
+    }).status_code == 200
+    anonymous = TestClient(app)
+
+    assert anonymous.get("/api/admin/ai/settings").status_code == 401
+    assert listener.get("/api/admin/ai/settings").status_code == 403
+    saved = admin.put("/api/admin/ai/settings", json={
+        "llm": {"enabled": True, "provider": "openai_compatible",
+                "endpoint": "http://127.0.0.1:9999/v1", "model": "small"},
+        "persona": {"commentary_enabled": False, "dj_name": "Night Shift"},
+    })
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["settings"]["llm"]["model"] == "small"
+    assert "key_file" not in saved.json()["settings"]["llm"]
+    key = admin.post("/api/admin/ai/credential", json={
+        "target": "llm", "api_key": "test-secret",
+    })
+    assert key.status_code == 200, key.text
+    assert key.json()["settings"]["llm"]["has_key"] is True
+    # The key is written to the protected data volume, not returned.
+    assert "test-secret" not in key.text
+    settings = admin.get("/api/admin/ai/settings").json()
+    assert settings["settings"]["llm"]["model"] == "small"
+    assert "key_file" not in settings["settings"]["llm"]
+    assert admin.get("/api/admin/ai/models").status_code == 200
+    assert admin.get("/api/admin/ai/voices").status_code == 200
+    assert admin.get("/").status_code == 200
+
+
+def test_admin_ai_assets_are_present(station_client):
+    page = station_client.get("/")
+    assert page.status_code == 200
+    assert 'id="ai-screen"' in page.text
+    assert 'id="ai-menu"' in page.text
+    js = station_client.get("/static/app.js")
+    assert js.status_code == 200
+    assert "/api/admin/ai/settings" in js.text
+    assert "/api/admin/ai/test" in js.text
+
+
+def test_disabled_providers_and_kokoro_adapter(station_library, monkeypatch):
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(station_library)
+        settings = ai_providers.load_settings(conn, cfg)["settings"]
+        assert ai_providers.build_llm(settings, cfg) is None
+        assert ai_providers.build_tts(settings, cfg) is None
+        assert ai_providers.test_llm(settings, cfg)["ok"] is False
+        assert ai_providers.test_tts(settings, cfg)["ok"] is False
+
+        settings["tts"].update({
+            "enabled": True, "provider": "kokoro",
+            "endpoint": "http://kokoro.invalid/v1", "model": "kokoro",
+            "voice": "af_heart",
+        })
+        provider = ai_providers.build_tts(settings, cfg)
+        assert provider is not None
+        assert provider.label == "kokoro"
+        monkeypatch.setattr(ai_providers, "_http_json",
+                            lambda *a, **k: {"voices": ["af_heart", "am_michael"]})
+        voices = ai_providers.discover_voices(settings, cfg)
+        assert [item["id"] for item in voices["items"]] == ["af_heart", "am_michael"]
+    finally:
+        conn.close()
+
+
+def test_provider_switch_reloads_commentary_tts_without_restart(station_library, monkeypatch):
+    cfg = _cfg(station_library, commentary_enabled=False)
+    app = create_app(cfg)
+    manager = app.state.commentary
+    conn = connect(cfg.db_path)
+    try:
+        ai_providers.save_settings(conn, {
+            "tts": {"enabled": True, "provider": "openai_speech",
+                    "endpoint": "http://speech.invalid/v1",
+                    "model": "speech", "voice": "voice-a"},
+            "persona": {"commentary_enabled": True, "dj_name": "DJ Test"},
+        })
+        manager.reload_ai_settings(conn)
+        assert manager.tts is not None
+        before = manager.tts.label
+        ai_providers.save_settings(conn, {
+            "tts": {"enabled": True, "provider": "kokoro",
+                    "endpoint": "http://kokoro.invalid/v1",
+                    "model": "kokoro", "voice": "af_heart"},
+        })
+        manager.reload_ai_settings(conn)
+        assert manager.tts is not None
+        assert manager.tts.label == "kokoro"
+        assert manager.tts.label != before
+    finally:
+        manager.stop()
+        conn.close()

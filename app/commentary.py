@@ -21,6 +21,7 @@ import threading
 import time
 import uuid
 import wave
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
@@ -28,6 +29,7 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Requ
 from zoneinfo import ZoneInfo
 
 from .config import Config
+from . import ai_providers
 from .db import now_iso, tx
 from .genres import normalize_text
 from .safety import contains_prohibited
@@ -332,7 +334,8 @@ def build_context(conn, session_id: int, kind: str, cfg: Config,
         "spoken_style": "polished, relaxed, knowledgeable; no hype, no catchphrases",
     }
     if kind == "weather":
-        context["weather"] = weather_context(conn, cfg, prefs(conn, session_id)["weather_zip"], now)
+        zip_code = prefs(conn, session_id)["weather_zip"] or cfg.commentary_weather_zip
+        context["weather"] = weather_context(conn, cfg, zip_code, now)
     return context
 
 
@@ -383,6 +386,21 @@ def _fallback_dj(context: dict) -> str:
         names = facts[0]["listed_influences"][:2]
         text += f" {facts[0]['artist']} lists {', '.join(names)} among its influences."
     return _clean_text(text, 500)
+
+
+def _persona_prompt(settings: dict) -> str:
+    persona = settings.get("persona", {})
+    name = str(persona.get("dj_name") or "DJ-T").strip()[:80]
+    prompt = SYSTEM_PROMPT
+    if name and name != "DJ-T":
+        prompt = prompt.replace("You are DJ-T", f"You are {name}", 1)
+    personality = str(persona.get("personality") or "").strip()[:600]
+    style = str(persona.get("speaking_style") or "").strip()[:600]
+    if personality:
+        prompt += f"\nPersonality: {personality}"
+    if style:
+        prompt += f"\nSpeaking style: {style}"
+    return prompt
 
 
 def _script_valid(text: str) -> bool:
@@ -460,8 +478,21 @@ def _http_json(url: str, *, payload=None, headers=None, timeout: float = 30,
 
 def generate_dj_text(conn, context: dict, cfg: Config) -> tuple[str, dict]:
     """Return a script and provenance, using a cache and a grounded fallback."""
+    loaded = ai_providers.load_settings(conn, cfg)
+    settings = loaded["settings"]
+    provider = ai_providers.build_llm(settings, cfg)
+    persona = settings.get("persona", {})
+    identity = {
+        "provider": getattr(provider, "label", "deterministic_fallback"),
+        "model": settings["llm"].get("model") or "",
+        "endpoint": settings["llm"].get("endpoint") or "",
+        "dj_name": persona.get("dj_name") or "DJ-T",
+        "personality": persona.get("personality") or "",
+        "style": persona.get("speaking_style") or "",
+    }
     key = hashlib.sha256(
-        json.dumps(context, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        json.dumps({"context": context, "identity": identity}, sort_keys=True,
+                   ensure_ascii=False).encode("utf-8")
         + str(COMMENTARY_VERSION).encode()
     ).hexdigest()
     cached = conn.execute(
@@ -477,42 +508,19 @@ def generate_dj_text(conn, context: dict, cfg: Config) -> tuple[str, dict]:
     source = "deterministic_fallback"
     confidence = 0.55
     method = "fallback_v1"
-    endpoint = (cfg.commentary_llm_endpoint or "").strip()
-    model = (cfg.commentary_llm_model or "").strip()
-    api_key = _read_key(cfg.commentary_llm_key_file)
-    if endpoint and model:
-        headers = {
-            "Content-Type": "application/json",
-            "User-Agent": "DJ-T/self-hosted",
-        }
-        if api_key:
-            headers["Authorization"] = "Bearer " + api_key
+    if provider is not None:
         try:
-            answer = _http_json(
-                endpoint,
-                payload={
-                    "model": model,
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
-                    ],
-                    "max_tokens": 300,
-                    "stream": False,
-                },
-                headers=headers,
-                timeout=45,
+            content = provider.generate(
+                _persona_prompt(settings),
+                json.dumps(context, ensure_ascii=False),
             )
-            choices = answer.get("choices")
-            content = choices[0]["message"]["content"] if (
-                isinstance(choices, list) and choices and isinstance(choices[0], dict)
-            ) else ""
             parsed = json.loads(content) if isinstance(content, str) else None
             candidate = _clean_text(parsed.get("script") if isinstance(parsed, dict) else None)
             if _script_valid(candidate):
                 script = candidate
-                source = "llm"
+                source = getattr(provider, "label", "llm")
                 confidence = 0.78
-                method = "openai_compatible_grounded_v1"
+                method = f"{source}_grounded_v1"
         except Exception as exc:
             logger.info("commentary_ai_failed category=%s", type(exc).__name__)
     if script is None:
@@ -587,9 +595,17 @@ def generate_sponsor_text(conn, context: dict, cfg: Config, session_id: int,
     returns unsafe/invalid copy, the sponsor break is skipped.
     """
     plan = _sponsor_plan(conn, session_id, hour_key)
+    loaded = ai_providers.load_settings(conn, cfg)
+    provider = ai_providers.build_llm(loaded["settings"], cfg)
+    provider_identity = {
+        "provider": getattr(provider, "label", "deterministic_fallback"),
+        "model": loaded["settings"]["llm"].get("model") or "",
+        "endpoint": loaded["settings"]["llm"].get("endpoint") or "",
+    }
     cache_key = hashlib.sha256(
         json.dumps({"plan": plan, "station": context.get("station"),
-                    "hour": hour_key, "version": SPONSOR_VERSION},
+                    "hour": hour_key, "version": SPONSOR_VERSION,
+                    "provider": provider_identity},
                    sort_keys=True, ensure_ascii=False).encode("utf-8")
     ).hexdigest()
     cached = conn.execute(
@@ -614,11 +630,6 @@ def generate_sponsor_text(conn, context: dict, cfg: Config, session_id: int,
             "hour_key": hour_key,
         }
         return script, source, plan
-    endpoint = (cfg.commentary_llm_endpoint or "").strip()
-    model = (cfg.commentary_llm_model or "").strip()
-    api_key = _read_key(cfg.commentary_llm_key_file)
-    if not endpoint or not model:
-        return None
     prompt_context = {
         "station": context.get("station") or "DJ-T Radio",
         "station_description": context.get("station_description"),
@@ -638,30 +649,10 @@ def generate_sponsor_text(conn, context: dict, cfg: Config, session_id: int,
         ),
     }
     try:
-        headers = {
-            "Content-Type": "application/json",
-            "User-Agent": "DJ-T/self-hosted",
-        }
-        if api_key:
-            headers["Authorization"] = "Bearer " + api_key
-        answer = _http_json(
-            endpoint,
-            payload={
-                "model": model,
-                "messages": [
-                    {"role": "system", "content": SPONSOR_SYSTEM_PROMPT},
-                    {"role": "user", "content": json.dumps(prompt_context, ensure_ascii=False)},
-                ],
-                "max_tokens": 600,
-                "stream": False,
-            },
-            headers=headers,
-            timeout=45,
+        content = provider.generate(
+            SPONSOR_SYSTEM_PROMPT,
+            json.dumps(prompt_context, ensure_ascii=False),
         )
-        choices = answer.get("choices")
-        content = choices[0]["message"]["content"] if (
-            isinstance(choices, list) and choices and isinstance(choices[0], dict)
-        ) else ""
         parsed = json.loads(content) if isinstance(content, str) else None
         script = _clean_text(parsed.get("script") if isinstance(parsed, dict) else None, 500)
         if not _sponsor_script_valid(script, plan["sponsor_name"]):
@@ -673,9 +664,9 @@ def generate_sponsor_text(conn, context: dict, cfg: Config, session_id: int,
         logger.info("sponsor_generation_failed category=%s", type(exc).__name__)
         return None
     source = {
-        "source": "llm",
+        "source": getattr(provider, "label", "llm"),
         "confidence": 0.78,
-        "method": "openai_compatible_sponsor_v1",
+        "method": f"{getattr(provider, 'label', 'llm')}_sponsor_v1",
         "version": SPONSOR_VERSION,
         "sponsor": True,
         "sponsor_key": plan["sponsor_key"],
@@ -687,7 +678,7 @@ def generate_sponsor_text(conn, context: dict, cfg: Config, session_id: int,
         conn.execute(
             "INSERT OR REPLACE INTO commentary_text_cache(cache_key, kind, text, "
             "source, confidence, method, version, created_at) VALUES(?,?,?,?,?,?,?,?)",
-            (cache_key, "sponsor", script, "llm", 0.78,
+            (cache_key, "sponsor", script, source["source"], 0.78,
              source["method"], SPONSOR_VERSION, now_iso()),
         )
     return script, source, plan
@@ -1549,15 +1540,15 @@ class CommentaryManager:
                  weather_provider=None, sponsor_provider=None, auto_start: bool = True):
         self.cfg = cfg
         self.text_provider = text_provider
-        if tts_provider is not None:
-            self.tts = tts_provider
-        else:
-            try:
-                self.tts = _select_tts(cfg) if cfg.commentary_enabled else None
-            except CommentaryUnavailable:
-                self.tts = None
+        self.tts = tts_provider
+        self._injected_tts = tts_provider is not None
         self.weather_provider = weather_provider
         self.sponsor_provider = sponsor_provider
+        self.enabled = bool(tts_provider is not None or cfg.commentary_enabled)
+        self.weather_enabled = True
+        self.weather_zip = cfg.commentary_weather_zip
+        self.frequency = None
+        self._ai_signature = None
         self._stop = threading.Event()
         self._thread = None
         self._lock = threading.Lock()
@@ -1581,9 +1572,47 @@ class CommentaryManager:
         if self._thread is not None:
             self._thread.join(timeout=3)
 
+    def reload_ai_settings(self, conn) -> None:
+        loaded = ai_providers.load_settings(conn, self.cfg)
+        settings = loaded["settings"]
+        persona = settings["persona"]
+        weather = settings["weather"]
+        signature = json.dumps(settings, sort_keys=True, ensure_ascii=False)
+        if self._injected_tts:
+            self.enabled = True
+            self.weather_enabled = True
+            self.weather_zip = self.cfg.commentary_weather_zip
+            self.frequency = None
+        else:
+            self.enabled = bool(persona.get("commentary_enabled"))
+            self.weather_enabled = bool(weather.get("enabled"))
+            self.weather_zip = str(weather.get("zip") or "")
+            self.frequency = str(persona.get("frequency") or "normal")
+            self.cfg = replace(
+                self.cfg,
+                commentary_weather_zip=self.weather_zip,
+                commentary_weather_timezone=str(weather.get("timezone") or "UTC"),
+            )
+        if signature != self._ai_signature:
+            self._ai_signature = signature
+            if not self._injected_tts:
+                try:
+                    self.tts = ai_providers.build_tts(settings, self.cfg)
+                except Exception:
+                    self.tts = None
+        if self.enabled and self._thread is None:
+            self.start()
+
+    def _effective_pref(self, conn, session_id: int) -> dict:
+        pref = prefs(conn, session_id)
+        pref["weather_enabled"] = bool(pref["weather_enabled"] and self.weather_enabled)
+        if not pref.get("weather_zip"):
+            pref["weather_zip"] = self.weather_zip
+        return pref
+
     def _run(self):
         while not self._stop.wait(5):
-            if not self.cfg.commentary_enabled:
+            if not self.enabled:
                 continue
             try:
                 self.tick()
@@ -1595,6 +1624,9 @@ class CommentaryManager:
     def tick(self):
         conn = _connect(self.cfg.db_path)
         try:
+            self.reload_ai_settings(conn)
+            if not self.enabled:
+                return
             conn.execute(
                 "DELETE FROM commentary_pending WHERE expires_at <= ?", (now_iso(),)
             )
@@ -1606,7 +1638,7 @@ class CommentaryManager:
                 if self._stop.is_set():
                     break
                 sid = int(row["id"])
-                pref = prefs(conn, sid)
+                pref = self._effective_pref(conn, sid)
                 if _has_commentary(conn, sid):
                     continue
                 pending = _pending(conn, sid)
@@ -1658,7 +1690,8 @@ class CommentaryManager:
             return False
         conn = _connect(self.cfg.db_path)
         try:
-            pref = prefs(conn, session_id)
+            self.reload_ai_settings(conn)
+            pref = self._effective_pref(conn, session_id)
             segment_kind = kind
             pending_kind = kind
             cache_kind = kind
@@ -1711,7 +1744,9 @@ class CommentaryManager:
                     text, source = self.text_provider(context)
                 else:
                     text, source = generate_dj_text(conn, context, self.cfg)
-            key = _segment_cache_key(cache_kind, text, getattr(self.tts, "label", "test"))
+            cache_label = getattr(self.tts, "cache_identity",
+                                  getattr(self.tts, "label", "test"))
+            key = _segment_cache_key(cache_kind, text, cache_label)
             cached = conn.execute(
                 "SELECT * FROM commentary_segments WHERE cache_key=?", (key,)
             ).fetchone()

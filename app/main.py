@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Stre
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import accounts, catalog, commentary, director, enrichment, metadata, sessions, stations, streamers, transcode
+from . import accounts, ai_providers, catalog, commentary, director, enrichment, metadata, sessions, stations, streamers, transcode
 from .config import Config
 from .db import connect, init_db, now_iso
 from .enrich import backfill_metadata
@@ -135,6 +135,20 @@ class DjPrefsRequest(BaseModel):
     frequency: str | None = Field(default=None, max_length=10)
     weather_enabled: bool | None = None
     weather_zip: str | None = Field(default=None, max_length=10)
+
+
+class AICredentialRequest(BaseModel):
+    target: str = Field(max_length=10)
+    api_key: str | None = Field(default=None, max_length=4096)
+
+
+class AITestRequest(BaseModel):
+    target: str = Field(default="llm", max_length=10)
+    text: str | None = Field(default=None, max_length=500)
+
+
+class AIPreviewRequest(BaseModel):
+    text: str | None = Field(default=None, max_length=500)
 
 
 class EnrichEnqueueRequest(BaseModel):
@@ -366,6 +380,10 @@ def create_app(config: Config | None = None) -> FastAPI:
                 logger.info("safety_candidates_enqueued count=%s", queued_safety)
         except Exception:
             logger.exception("safety_candidate_bootstrap_failed")
+        try:
+            commentary_manager.reload_ai_settings(boot)
+        except Exception:
+            logger.exception("ai_settings_load_failed")
     finally:
         boot.close()
 
@@ -397,6 +415,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.scans = scans
     app.state.enrichment = enrichment_manager
     app.state.commentary = commentary_manager
+    app.state.ai_previews = {}
     app.state.metadata_dashboard_cache = {"at": 0.0, "coverage": None}
 
     get_db = _db(cfg)
@@ -1271,6 +1290,91 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.delete("/api/enrichment/artist")
     def enrichment_artist_clear(name: str, conn=Depends(get_db)):
         return enrichment.clear_artist_override(conn, name)
+
+    # ---- admin AI providers --------------------------------------------
+    @app.get("/api/admin/ai/settings")
+    def admin_ai_settings(request: Request, conn=Depends(get_db)):
+        _require_admin(request)
+        return ai_providers.public_settings(conn, cfg)
+
+    @app.put("/api/admin/ai/settings")
+    def admin_ai_settings_update(body: dict, request: Request,
+                                 conn=Depends(get_db)):
+        _require_admin(request)
+        try:
+            ai_providers.save_settings(conn, body if isinstance(body, dict) else {})
+            commentary_manager.reload_ai_settings(conn)
+            if commentary_manager.enabled:
+                commentary_manager.start()
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return ai_providers.public_settings(conn, cfg)
+
+    @app.post("/api/admin/ai/credential")
+    def admin_ai_credential(body: AICredentialRequest, request: Request,
+                            conn=Depends(get_db)):
+        _require_admin(request)
+        if body.target not in {"llm", "tts"}:
+            raise HTTPException(status_code=400, detail="invalid credential target")
+        try:
+            path = ai_providers.save_secret(cfg, body.target, body.api_key)
+            ai_providers.set_key_file(conn, body.target, path)
+            commentary_manager.reload_ai_settings(conn)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return ai_providers.public_settings(conn, cfg)
+
+    @app.get("/api/admin/ai/models")
+    def admin_ai_models(request: Request, conn=Depends(get_db)):
+        _require_admin(request)
+        loaded = ai_providers.load_settings(conn, cfg)
+        return ai_providers.discover_models(loaded["settings"], cfg)
+
+    @app.get("/api/admin/ai/voices")
+    def admin_ai_voices(request: Request, conn=Depends(get_db)):
+        _require_admin(request)
+        loaded = ai_providers.load_settings(conn, cfg)
+        return ai_providers.discover_voices(loaded["settings"], cfg)
+
+    @app.post("/api/admin/ai/test")
+    def admin_ai_test(body: AITestRequest, request: Request,
+                      conn=Depends(get_db)):
+        _require_admin(request)
+        loaded = ai_providers.load_settings(conn, cfg)
+        if body.target == "llm":
+            return ai_providers.test_llm(loaded["settings"], cfg)
+        if body.target == "tts":
+            return ai_providers.test_tts(
+                loaded["settings"], cfg, body.text or "This is a DJ-T voice test.",
+            )
+        raise HTTPException(status_code=400, detail="invalid test target")
+
+    @app.post("/api/admin/ai/preview")
+    def admin_ai_preview(body: AIPreviewRequest, request: Request,
+                         conn=Depends(get_db)):
+        _require_admin(request)
+        loaded = ai_providers.load_settings(conn, cfg)
+        try:
+            path, duration = ai_providers.preview_tts(
+                loaded["settings"], cfg, body.text or "This is a DJ-T voice test.",
+            )
+        except (ai_providers.ProviderError, Exception) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        token = uuid.uuid4().hex
+        app.state.ai_previews[token] = str(path)
+        # Keep the in-memory preview map bounded.
+        if len(app.state.ai_previews) > 20:
+            for old in list(app.state.ai_previews)[:len(app.state.ai_previews) - 20]:
+                app.state.ai_previews.pop(old, None)
+        return {"audio_url": f"/api/admin/ai/preview/{token}", "duration": duration}
+
+    @app.get("/api/admin/ai/preview/{token}")
+    def admin_ai_preview_audio(token: str, request: Request):
+        _require_admin(request)
+        path = app.state.ai_previews.get(token)
+        if not path or not Path(path).is_file():
+            raise HTTPException(status_code=404, detail="preview not found")
+        return FileResponse(path, media_type="audio/mpeg")
 
     # ---- admin metadata control center ---------------------------------
     @app.get("/api/admin/streamers")

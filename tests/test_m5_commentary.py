@@ -6,7 +6,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from app import commentary, sessions, stations
+from app import ai_providers, commentary, sessions, stations
 from app.db import connect
 
 
@@ -616,8 +616,8 @@ def test_sponsor_generation_path_validates_and_caches_model_copy(station_library
             return {"choices": [{"message": {"content": __import__("json").dumps({
                 "sponsor_name": "The Municipal Fog Depository", "script": script,
             })}}]}
-        monkeypatch.setattr(commentary, "_read_key", lambda path: "test-key")
-        monkeypatch.setattr(commentary, "_http_json", fake_http)
+        monkeypatch.setattr(ai_providers, "_read_key", lambda path: "test-key")
+        monkeypatch.setattr(ai_providers, "_http_json", fake_http)
         hour = commentary._hour_key(fixed)
         result = commentary.generate_sponsor_text(conn, {"station": "Test"}, cfg, sid, hour)
         assert result is not None

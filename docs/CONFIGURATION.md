@@ -33,47 +33,49 @@ same environment to the container.
 | `DJT_ENRICH_RETRY_MINUTES` | `60` | Retry delay |
 | `DJT_ENRICH_COVERAGE_BATCH` | `8` | Automatic coverage batch |
 
-## Commentary text
+## AI, commentary, and TTS
 
-The current baseline accepts an OpenAI-compatible chat-completions endpoint.
-No provider is configured by default.
-
-| Variable | Default | Notes |
-|---|---|---|
-| `DJT_COMMENTARY_ENABLED` | `0` | Optional |
-| `DJT_LLM_ENDPOINT` | empty | OpenAI-compatible `/v1/chat/completions` URL |
-| `DJT_LLM_MODEL` | empty | Provider model name |
-| `DJT_LLM_KEY_FILE` | empty | Optional secret file path; omit for local endpoints |
-
-The request format is JSON chat completions. The existing deterministic DJ
-fallback is used when no provider/key is configured or the call fails.
-
-## TTS
-
-No provider is configured by default.
+See `docs/AI_PROVIDERS.md` for supported APIs, discovery, testing, and cache
+identity. No provider is configured by default.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `DJT_COMMENTARY_TTS_PRIMARY` | `none` | `none`, `chatterbox`, `chatterbox_reference`, `openai_realtime` |
-| `DJT_COMMENTARY_TTS_FALLBACK` | `none` | Optional fallback |
-| `DJT_COMMENTARY_TTS_URL` | empty | ComfyUI-compatible TTS base URL |
-| `DJT_COMMENTARY_TTS_TIMEOUT` | `120` | Synthesis timeout |
-| `DJT_COMMENTARY_CHATTERBOX_REFERENCE` | empty | User-supplied reference voice on the TTS service |
-| `DJT_OPENAI_KEY_FILE` | empty | Optional OpenAI-compatible/realtime key file |
-| `DJT_OPENAI_VOICE` | empty | Provider voice |
-| `DJT_OPENAI_MODEL` | empty | Provider model |
-
-Do not place reference voice files, API keys, or model weights in this
-repository or the Docker build context.
-
-## Weather
-
-Weather is disabled until configured.
-
-| Variable | Default | Notes |
-|---|---|---|
+| `DJT_COMMENTARY_ENABLED` | `0` | Optional global commentary toggle |
+| `DJT_AI_DJ_NAME` | `DJ-T` | Display name/persona |
+| `DJT_AI_PERSONALITY` | empty | Optional personality instructions |
+| `DJT_AI_SPEAKING_STYLE` | empty | Optional speaking-style instructions |
+| `DJT_AI_FREQUENCY` | `normal` | `low`, `normal`, `high` |
+| `DJT_LLM_ENABLED` | `0` | Optional LLM |
+| `DJT_LLM_PROVIDER` | `none` | `openai_compatible`, `ollama`, `commandcode` |
+| `DJT_LLM_ENDPOINT` | empty | Provider base/full endpoint |
+| `DJT_LLM_MODEL` | empty | Provider model |
+| `DJT_LLM_KEY_FILE` | empty | Protected key file |
+| `DJT_LLM_TIMEOUT` | `45` | Seconds |
+| `DJT_LLM_MAX_TOKENS` | `300` | Generation limit |
+| `DJT_LLM_TEMPERATURE` | `0.7` | Generation parameter |
+| `DJT_LLM_TOP_P` | `1.0` | Generation parameter |
+| `DJT_TTS_ENABLED` | `0` | Optional TTS |
+| `DJT_TTS_PROVIDER` | `none` | `openai_speech`, `openai_realtime`, `chatterbox`, `kokoro` |
+| `DJT_TTS_FALLBACK` | `none` | Optional fallback provider |
+| `DJT_TTS_BASE_URL` | empty | Provider endpoint |
+| `DJT_TTS_MODEL` | empty | Provider model |
+| `DJT_TTS_VOICE` | empty | Provider voice |
+| `DJT_TTS_KEY_FILE` | empty | Protected key file |
+| `DJT_TTS_REFERENCE` | empty | Provider-side reference voice filename |
+| `DJT_TTS_TIMEOUT` | `120` | Seconds |
+| `DJT_TTS_SPEED` | `1.0` | Speech speed where supported |
+| `DJT_WEATHER_ENABLED` | `0` | Optional weather announcements |
 | `DJT_WEATHER_ZIP` | empty | U.S. ZIP code |
-| `DJT_WEATHER_TIMEZONE` | `UTC` | IANA timezone; use the station's local timezone |
+| `DJT_WEATHER_TIMEZONE` | `UTC` | IANA timezone |
+
+Legacy environment names such as `DJT_COMMENTARY_TTS_PRIMARY`,
+`DJT_COMMENTARY_TTS_URL`, `DJT_COMMANDCODE_KEY_FILE`, and `DJT_OPENAI_*` are
+accepted as migration aliases. The admin UI saves non-secret values; API keys
+are written to protected files under the data volume.
+
+The deterministic DJ fallback is used when no text provider/key is configured
+or the call fails. Commentary audio requires a configured TTS provider; a TTS
+failure skips the clip and never stops music.
 
 ## Secrets
 

@@ -14,7 +14,7 @@ kept separately for now.
 - Server-paced/client-paced playback and finite-file audio delivery
 - Optional metadata enrichment and lyrics lookup
 - Optional AI commentary, weather, and TTS through operator-configured
-  providers
+  providers, with an admin AI settings screen
 - Admin web UI for users, stations, metadata, enrichment, and active listeners
 - Single all-in-one container; no external database, broker, or inference
   service required
@@ -38,7 +38,9 @@ cloud service.
 
 ## Configuration
 
-See `.env.example` and `docs/CONFIGURATION.md`.
+See `.env.example`, `docs/CONFIGURATION.md`, and `docs/AI_PROVIDERS.md`.
+Administrators can change AI providers and voice/persona settings in the web UI
+without rebuilding or restarting the container.
 
 Important:
 

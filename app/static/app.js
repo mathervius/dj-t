@@ -125,6 +125,7 @@
     if ($("account-role-copy")) $("account-role-copy").textContent = role;
     if ($("metadata-menu")) $("metadata-menu").hidden = !user.is_admin;
     if ($("streamers-menu")) $("streamers-menu").hidden = !user.is_admin;
+    if ($("ai-menu")) $("ai-menu").hidden = !user.is_admin;
     if ($("admin-menu")) $("admin-menu").hidden = !user.is_admin;
     if ($("admin-tab")) $("admin-tab").hidden = !user.is_admin;
   }
@@ -314,6 +315,7 @@
         $("station-modal").hidden = true;
         if ($("metadata-screen") && !$("metadata-screen").hidden) closeMetadata();
         if ($("streamers-screen") && !$("streamers-screen").hidden) closeStreamers();
+        if ($("ai-screen") && !$("ai-screen").hidden) closeAI();
       }
     });
     for (const item of document.querySelectorAll("[data-account-panel]")) {
@@ -2156,6 +2158,7 @@
     if (!(AUTH.user && AUTH.user.is_admin)) return;
     closeProfileMenu();
     closeStreamers();
+    closeAI();
     $("metadata-screen").hidden = false;
     $("metadata-detail").hidden = true;
     $("metadata-browser").hidden = false;
@@ -2332,6 +2335,7 @@
     if (!(AUTH.user && AUTH.user.is_admin)) return;
     closeProfileMenu();
     closeMetadata();
+    closeAI();
     $("streamers-screen").hidden = false;
     $("streamers-refreshed").textContent = "Checking…";
     loadStreamers();
@@ -2352,10 +2356,218 @@
     $("streamers-close")?.addEventListener("click", closeStreamers);
   }
 
+  // ---------- admin AI providers ----------
+  let aiLoaded = null;
+
+  function aiValue(id) { return $(id)?.value ?? ""; }
+  function aiChecked(id) { return Boolean($(id)?.checked); }
+  function aiSet(id, value) {
+    const el = $(id);
+    if (!el) return;
+    if (el.type === "checkbox") el.checked = Boolean(value);
+    else el.value = value ?? "";
+  }
+
+  function aiStatus(text, ok = false) {
+    setFormStatus("ai-message", text, ok);
+  }
+
+  function renderAISettings(data) {
+    const settings = data?.settings || {};
+    aiLoaded = settings;
+    const llm = settings.llm || {};
+    const tts = settings.tts || {};
+    const persona = settings.persona || {};
+    const weather = settings.weather || {};
+    aiSet("ai-llm-enabled", llm.enabled);
+    aiSet("ai-llm-provider", llm.provider || "none");
+    aiSet("ai-llm-endpoint", llm.endpoint);
+    aiSet("ai-llm-model", llm.model);
+    aiSet("ai-llm-timeout", llm.timeout ?? 45);
+    aiSet("ai-llm-max-tokens", llm.max_tokens ?? 300);
+    aiSet("ai-llm-temperature", llm.temperature ?? 0.7);
+    aiSet("ai-llm-top-p", llm.top_p ?? 1.0);
+    aiSet("ai-tts-enabled", tts.enabled);
+    aiSet("ai-tts-provider", tts.provider || "none");
+    aiSet("ai-tts-fallback", tts.fallback || "none");
+    aiSet("ai-tts-endpoint", tts.endpoint);
+    aiSet("ai-tts-model", tts.model);
+    aiSet("ai-tts-voice", tts.voice);
+    aiSet("ai-tts-reference", tts.reference);
+    aiSet("ai-tts-timeout", tts.timeout ?? 120);
+    aiSet("ai-tts-speed", tts.speed ?? 1.0);
+    aiSet("ai-dj-name", persona.dj_name || "DJ-T");
+    aiSet("ai-personality", persona.personality);
+    aiSet("ai-speaking-style", persona.speaking_style);
+    aiSet("ai-frequency", persona.frequency || "normal");
+    aiSet("ai-commentary-enabled", persona.commentary_enabled);
+    aiSet("ai-weather-enabled", weather.enabled);
+    aiSet("ai-weather-zip", weather.zip);
+    aiSet("ai-weather-timezone", weather.timezone || "UTC");
+    const managed = data?.managed || [];
+    const badge = $("ai-status-badge");
+    if (badge) {
+      const keyState = [
+        llm.has_key ? "LLM key" : "",
+        tts.has_key ? "TTS key" : "",
+      ].filter(Boolean).join(" · ");
+      badge.textContent = keyState || "No keys configured";
+    }
+    aiStatus(managed.length ? `Environment-managed: ${managed.join(", ")}` : "", false);
+  }
+
+  async function loadAISettings() {
+    try {
+      const data = await api("/api/admin/ai/settings");
+      renderAISettings(data);
+    } catch (error) {
+      aiStatus(error.message);
+    }
+  }
+
+  function collectAISettings() {
+    return {
+      llm: {
+        enabled: aiChecked("ai-llm-enabled"),
+        provider: aiValue("ai-llm-provider"),
+        endpoint: aiValue("ai-llm-endpoint").trim(),
+        model: aiValue("ai-llm-model").trim(),
+        timeout: Number(aiValue("ai-llm-timeout")),
+        max_tokens: Number(aiValue("ai-llm-max-tokens")),
+        temperature: Number(aiValue("ai-llm-temperature")),
+        top_p: Number(aiValue("ai-llm-top-p")),
+      },
+      tts: {
+        enabled: aiChecked("ai-tts-enabled"),
+        provider: aiValue("ai-tts-provider"),
+        fallback: aiValue("ai-tts-fallback"),
+        endpoint: aiValue("ai-tts-endpoint").trim(),
+        model: aiValue("ai-tts-model").trim(),
+        voice: aiValue("ai-tts-voice").trim(),
+        reference: aiValue("ai-tts-reference").trim(),
+        timeout: Number(aiValue("ai-tts-timeout")),
+        speed: Number(aiValue("ai-tts-speed")),
+      },
+      persona: {
+        commentary_enabled: aiChecked("ai-commentary-enabled"),
+        dj_name: aiValue("ai-dj-name").trim(),
+        personality: aiValue("ai-personality").trim(),
+        speaking_style: aiValue("ai-speaking-style").trim(),
+        frequency: aiValue("ai-frequency"),
+      },
+      weather: {
+        enabled: aiChecked("ai-weather-enabled"),
+        zip: aiValue("ai-weather-zip").trim(),
+        timezone: aiValue("ai-weather-timezone").trim() || "UTC",
+      },
+    };
+  }
+
+  async function saveAISettings() {
+    aiStatus("");
+    try {
+      const data = collectAISettings();
+      const saved = await api("/api/admin/ai/settings", { method: "PUT", body: data });
+      const llmKey = aiValue("ai-llm-key");
+      const ttsKey = aiValue("ai-tts-key");
+      if (llmKey) {
+        await api("/api/admin/ai/credential", {
+          method: "POST", body: { target: "llm", api_key: llmKey },
+        });
+      }
+      if (ttsKey) {
+        await api("/api/admin/ai/credential", {
+          method: "POST", body: { target: "tts", api_key: ttsKey },
+        });
+      }
+      aiSet("ai-llm-key", "");
+      aiSet("ai-tts-key", "");
+      renderAISettings(saved);
+      aiStatus("AI settings saved. Commentary will use them without an app restart.", true);
+    } catch (error) {
+      aiStatus(error.message);
+    }
+  }
+
+  async function testAI(target) {
+    aiStatus(`Testing ${target.toUpperCase()}…`);
+    try {
+      const result = await api("/api/admin/ai/test", {
+        method: "POST", body: { target },
+      });
+      aiStatus(result.message || (result.ok ? "Connected" : "Connection failed"), result.ok);
+    } catch (error) {
+      aiStatus(error.message);
+    }
+  }
+
+  async function fetchAIModels() {
+    try {
+      const result = await api("/api/admin/ai/models");
+      const list = $("ai-models");
+      if (list) list.innerHTML = (result.items || []).map((item) => `<option value="${esc(item.id)}"></option>`).join("");
+      aiStatus((result.items || []).length ? `Found ${result.items.length} model(s).` : (result.message || "No models found."), (result.items || []).length > 0);
+    } catch (error) { aiStatus(error.message); }
+  }
+
+  async function fetchAIVoices() {
+    try {
+      const result = await api("/api/admin/ai/voices");
+      const list = $("ai-voices");
+      if (list) list.innerHTML = (result.items || []).map((item) => `<option value="${esc(item.id)}"></option>`).join("");
+      aiStatus((result.items || []).length ? `Found ${result.items.length} voice(s).` : (result.message || "No voices found."), (result.items || []).length > 0);
+    } catch (error) { aiStatus(error.message); }
+  }
+
+  async function previewAIVoice() {
+    aiStatus("Generating voice preview…");
+    try {
+      const result = await api("/api/admin/ai/preview", { method: "POST", body: {} });
+      const audioEl = $("ai-preview-audio");
+      if (audioEl) {
+        audioEl.hidden = false;
+        audioEl.src = result.audio_url;
+        audioEl.play().catch(() => {});
+      }
+      aiStatus(`Preview ready (${Number(result.duration || 0).toFixed(1)}s).`, true);
+    } catch (error) { aiStatus(error.message); }
+  }
+
+  function openAI() {
+    if (!(AUTH.user && AUTH.user.is_admin)) return;
+    closeProfileMenu();
+    closeMetadata();
+    closeStreamers();
+    $("ai-screen").hidden = false;
+    loadAISettings();
+  }
+
+  function closeAI() {
+    if ($("ai-screen")) $("ai-screen").hidden = true;
+    const audioEl = $("ai-preview-audio");
+    if (audioEl) {
+      audioEl.pause();
+      audioEl.removeAttribute("src");
+      audioEl.hidden = true;
+    }
+  }
+
+  function wireAI() {
+    $("ai-menu")?.addEventListener("click", openAI);
+    $("ai-close")?.addEventListener("click", closeAI);
+    $("ai-save")?.addEventListener("click", saveAISettings);
+    $("ai-llm-test")?.addEventListener("click", () => testAI("llm"));
+    $("ai-tts-test")?.addEventListener("click", () => testAI("tts"));
+    $("ai-llm-models")?.addEventListener("click", fetchAIModels);
+    $("ai-tts-voices")?.addEventListener("click", fetchAIVoices);
+    $("ai-tts-preview")?.addEventListener("click", previewAIVoice);
+  }
+
   // ---------- wiring ----------
   function wire() {
     wireMetadata();
     wireStreamers();
+    wireAI();
     $("play").addEventListener("click", togglePlay);
     $("prev").addEventListener("click", previousTrack);
     $("skip").addEventListener("click", skipTrack);
