@@ -112,6 +112,11 @@ class ProviderError(RuntimeError):
     """Sanitized provider error suitable for logs/admin responses."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def _deep_merge(base: dict, incoming: dict) -> dict:
     out = {section: dict(values) for section, values in base.items()}
     for section, values in (incoming or {}).items():
@@ -433,7 +438,7 @@ def _http_bytes(url: str, *, payload=None, headers=None, timeout: float = 45,
         url, data=data, method="POST" if data is not None else "GET", headers=headers,
     )
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({}),
+        urllib.request.ProxyHandler({}), _NoRedirect(),
     )
     try:
         with opener.open(req, timeout=max(1, float(timeout))) as response:
