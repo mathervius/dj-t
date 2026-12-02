@@ -17,12 +17,14 @@ MAX_FILL = 8
 logger = logging.getLogger("djt.sessions")
 
 
-def create_session(conn: sqlite3.Connection, name: str | None = None) -> dict:
+def create_session(conn: sqlite3.Connection, name: str | None = None,
+                   user_id: int | None = None) -> dict:
     token = secrets.token_urlsafe(32)
     now = now_iso()
     cur = conn.execute(
-        "INSERT INTO sessions(token, name, state, created_at, updated_at) VALUES(?,?,?,?,?)",
-        (token, name, "idle", now, now),
+        "INSERT INTO sessions(token, name, user_id, state, created_at, updated_at) "
+        "VALUES(?,?,?,?,?,?)",
+        (token, name, int(user_id) if user_id is not None else None, "idle", now, now),
     )
     return {"id": int(cur.lastrowid), "token": token, "name": name, "state": "idle"}
 
@@ -34,22 +36,60 @@ def session_row(conn, session_id: int):
 def session_brief(row) -> dict:
     if row is None:
         return {}
-    return {
+    result = {
         "id": int(row["id"]),
         "token": row["token"],
         "name": row["name"],
         "state": row["state"],
     }
+    return result
 
 
-def reusable_session(conn, name: str | None):
-    """Return the most recent session with the same stable client name."""
+def reusable_session(conn, name: str | None, user_id: int | None = None):
+    """Return the most recent session with the same stable client name.
+
+    Authenticated clients only reclaim their own sessions. The unowned clause
+    is migration compatibility for sessions created before ownership existed;
+    the caller adopts such a session on first access.
+    """
     if not name:
         return None
+    if user_id is None:
+        return conn.execute(
+            "SELECT * FROM sessions WHERE name=? "
+            "ORDER BY updated_at DESC, id DESC LIMIT 1",
+            (name,),
+        ).fetchone()
     return conn.execute(
-        "SELECT * FROM sessions WHERE name=? ORDER BY updated_at DESC, id DESC LIMIT 1",
-        (name,),
+        "SELECT * FROM sessions WHERE name=? AND (user_id=? OR user_id IS NULL) "
+        "ORDER BY updated_at DESC, id DESC LIMIT 1",
+        (name, int(user_id)),
     ).fetchone()
+
+
+def legacy_name_matches_user(name: str | None, username: str) -> bool:
+    raw = str(name or "").strip()
+    user = str(username or "").strip().casefold()
+    if not raw or not user:
+        return False
+    if raw.casefold() == user:
+        return True
+    if raw.startswith("DJ-T iOS"):
+        parts = [part.strip() for part in raw.split(" · ")]
+        if len(parts) >= 2 and parts[1].casefold() == user:
+            return True
+    return False
+
+
+def adopt_legacy_session(conn, session_id: int, user_id: int) -> bool:
+    """Assign an unowned pre-upgrade session to the first authenticated client."""
+    with tx(conn):
+        cur = conn.execute(
+            "UPDATE sessions SET user_id=?, updated_at=? "
+            "WHERE id=? AND user_id IS NULL",
+            (int(user_id), now_iso(), int(session_id)),
+        )
+    return bool(cur.rowcount)
 
 
 def reclaim_stale_sessions(conn, *, minutes: int = 30) -> list[int]:
@@ -630,7 +670,7 @@ def _history_rows(conn, session_id: int, limit: int = 10) -> list[dict]:
     return out
 
 
-def state(conn, session_id: int) -> dict | None:
+def state(conn, session_id: int, *, include_token: bool = True) -> dict | None:
     row = session_row(conn, session_id)
     if row is None:
         return None
@@ -646,9 +686,8 @@ def state(conn, session_id: int) -> dict | None:
         station = stations.station_brief(
             stations.station_row(conn, int(row["station_id"]))
         )
-    return {
+    result = {
         "id": int(row["id"]),
-        "token": row["token"],
         "name": row["name"],
         "state": row["state"],
         "station_id": row["station_id"],
@@ -660,6 +699,9 @@ def state(conn, session_id: int) -> dict | None:
         "dj": commentary.prefs(conn, session_id),
         "updated_at": row["updated_at"],
     }
+    if include_token:
+        result["token"] = row["token"]
+    return result
 
 
 def recover_sessions(conn) -> int:

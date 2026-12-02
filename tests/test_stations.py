@@ -360,6 +360,7 @@ def test_station_api_flow(station_client, station_library):
     with TestClient(admin_app) as admin:
         assert admin.post("/api/auth/bootstrap", json={
             "username": "Admin", "password": "correct-horse-9",
+            "token": admin.app.state.setup_token,
         }).status_code == 200
         deleted = admin.delete(f"/api/stations/{sid}")
         assert deleted.status_code == 204

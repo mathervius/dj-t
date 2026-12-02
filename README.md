@@ -29,8 +29,17 @@ kept separately for now.
 docker compose up -d --build
 ```
 
-4. Open `http://127.0.0.1:8080/` and create the first administrator through the
-   web setup flow, then sign in and scan/choose stations.
+4. Find the one-time setup token in the container log:
+
+```sh
+docker compose logs web | grep initial_setup_token
+```
+
+5. Open `http://127.0.0.1:8080/`, enter the token, create the first
+   administrator, confirm the music mount, and start indexing. The setup token
+   is invalidated immediately after the administrator is created.
+
+Existing installations with an administrator account skip setup automatically.
 
 The first run has no configured AI/TTS provider and no default weather location.
 Music playback, scanning, stations, metadata, and the web UI work without any
@@ -38,7 +47,8 @@ cloud service.
 
 ## Configuration
 
-See `.env.example`, `docs/CONFIGURATION.md`, and `docs/AI_PROVIDERS.md`.
+See `.env.example`, `docs/CONFIGURATION.md`, `docs/AI_PROVIDERS.md`, and
+`docs/PRODUCTION_MIGRATION.md`.
 Administrators can change AI providers and voice/persona settings in the web UI
 without rebuilding or restarting the container.
 
@@ -50,8 +60,9 @@ Important:
   `DJT_ENRICH_CONTACT`.
 - Optional LLM/TTS configuration is not required for playback. Configure only
   providers you are authorized to use.
-- Never commit `.env`, credentials, databases, downloaded lyrics, or provider
-  response caches.
+- Never commit `.env`, credentials, databases, setup tokens, downloaded lyrics,
+  or provider response caches. The setup token lives in `/data/setup-token`
+  while setup is in progress and is removed after completion.
 
 ## Development
 
@@ -66,7 +77,10 @@ The runtime image installs only `requirements.txt`.
 
 ## Security
 
-This is a hobby/self-hosted project, not a hardened multi-tenant SaaS platform.
+This is a self-hosted household/family radio server, not a hardened
+multi-tenant SaaS platform. First-run setup uses a one-time token from the
+container logs; login/bootstrap attempts are rate limited; browser cookie
+sessions use CSRF and origin checks; playback sessions are owned per account.
 Do not expose the container directly to the public internet. Use a trusted
 HTTPS reverse proxy, keep the admin interface private, and review
 `SECURITY.md` before deployment.

@@ -112,6 +112,10 @@ class ProviderError(RuntimeError):
     """Sanitized provider error suitable for logs/admin responses."""
 
 
+class EnvironmentOverrideError(ValueError):
+    """A saved value would be silently overridden by the environment."""
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -289,8 +293,32 @@ def load_settings(conn, cfg: Config) -> dict:
     return {"settings": settings, "managed": sorted(set(managed))}
 
 
-def save_settings(conn, payload: dict) -> dict:
-    """Persist non-secret settings. Existing key-file references are preserved."""
+def save_settings(conn, payload: dict, cfg: Config | None = None) -> dict:
+    """Persist non-secret settings. Existing key-file references are preserved.
+
+    A save that tries to change an environment-managed field is rejected rather
+    than reporting success while the environment remains authoritative.
+    """
+    effective = load_settings(conn, cfg or Config.from_env())
+    effective_settings = effective["settings"]
+    for managed in effective["managed"]:
+        section, key = managed.split(".", 1)
+        incoming = payload.get(section) if isinstance(payload, dict) else None
+        if not isinstance(incoming, dict) or key not in incoming:
+            continue
+        current_value = effective_settings.get(section, {}).get(key)
+        proposed = incoming.get(key)
+        if isinstance(current_value, bool):
+            proposed = _as_bool(proposed)
+        elif isinstance(current_value, (int, float)) and not isinstance(current_value, bool):
+            try:
+                proposed = float(proposed)
+            except (TypeError, ValueError):
+                pass
+        if proposed != current_value:
+            raise EnvironmentOverrideError(
+                f"{managed} is controlled by an environment variable"
+            )
     current = _stored(conn)
     merged = _deep_merge(DEFAULT_SETTINGS, current)
     for section in ("llm", "tts", "persona", "weather"):

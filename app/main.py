@@ -1,23 +1,27 @@
 """FastAPI application for the standalone DJ-T server (M1)."""
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import re
+import secrets
 import shutil
 import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import accounts, ai_providers, catalog, commentary, director, enrichment, metadata, sessions, stations, streamers, transcode
+from . import (accounts, ai_providers, catalog, commentary, director, enrichment,
+               metadata, ratelimit, sessions, setup, stations, streamers, transcode)
 from .config import Config
-from .db import connect, init_db, now_iso
+from .db import connect, init_db, now_iso, tx
 from .enrich import backfill_metadata
 from .playout import PlayerRegistry
 from .scanner import ScanManager, recover_interrupted_scans
@@ -47,6 +51,15 @@ class QueueRequest(BaseModel):
 class AuthCredentials(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=200)
+
+
+class BootstrapRequest(AuthCredentials):
+    token: str | None = Field(default=None, max_length=256)
+
+
+class SetupCompleteRequest(AuthCredentials):
+    token: str = Field(min_length=1, max_length=256)
+    start_scan: bool = True
 
 
 class UserCreateRequest(AuthCredentials):
@@ -340,6 +353,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     commentary_manager = commentary.CommentaryManager(cfg)
 
     # Requeue interrupted items before the first request.
+    setup_token = None
     boot = connect(cfg.db_path)
     try:
         try:
@@ -384,6 +398,10 @@ def create_app(config: Config | None = None) -> FastAPI:
             commentary_manager.reload_ai_settings(boot)
         except Exception:
             logger.exception("ai_settings_load_failed")
+        try:
+            setup_token = setup.prepare(boot, cfg)
+        except Exception:
+            logger.exception("setup_state_prepare_failed")
     finally:
         boot.close()
 
@@ -417,6 +435,9 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.commentary = commentary_manager
     app.state.ai_previews = {}
     app.state.metadata_dashboard_cache = {"at": 0.0, "coverage": None}
+    # Kept only in-process for test harnesses and not exposed through the API.
+    app.state.setup_token = setup_token
+    app.state.rate_limiter = ratelimit.RateLimiter()
 
     get_db = _db(cfg)
 
@@ -431,19 +452,109 @@ def create_app(config: Config | None = None) -> FastAPI:
             raise HTTPException(status_code=403, detail="admin required")
         return user
 
+    def _set_csrf_cookie(response: Response, request: Request,
+                         token: str | None = None) -> None:
+        response.set_cookie(
+            accounts.CSRF_COOKIE_NAME, token or secrets.token_urlsafe(32),
+            max_age=accounts.COOKIE_MAX_AGE, httponly=False,
+            samesite="lax", path="/", secure=request.url.scheme == "https",
+        )
+
     def _set_auth_cookie(response: Response, request: Request, token: str) -> None:
         response.set_cookie(
             accounts.COOKIE_NAME, token, max_age=accounts.COOKIE_MAX_AGE,
             httponly=True, samesite="lax", path="/",
             secure=request.url.scheme == "https",
         )
+        _set_csrf_cookie(response, request)
+
+    def _client_key(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
+    def _rate_limit(scope: str, request: Request, *, limit: int, window: int,
+                    consume: bool = False) -> None:
+        limiter = app.state.rate_limiter
+        identity = _client_key(request)
+        retry = (limiter.failure if consume else limiter.retry_after)(
+            scope, identity, limit=limit, window=window,
+        )
+        if retry:
+            raise HTTPException(
+                status_code=429,
+                detail="too many attempts; try again later",
+                headers={"Retry-After": str(retry)},
+            )
+
+    def _clear_rate_limit(scope: str, request: Request) -> None:
+        app.state.rate_limiter.clear(scope, _client_key(request))
+
+    def _session_for_request(request: Request, conn, session_id: int):
+        row = sessions.session_row(conn, session_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        user = _auth_user(request)
+        if not cfg.auth_required or user is None:
+            return row
+        owner_id = row["user_id"] if "user_id" in row.keys() else None
+        if owner_id is None:
+            # Pre-ownership sessions can be adopted only when the stable client
+            # name identifies this account, or when the installation still has
+            # a single account. This avoids handing an old generic/admin session
+            # to the first authenticated listener who guesses its id.
+            if not user["is_admin"]:
+                allowed = (
+                    sessions.legacy_name_matches_user(row["name"], user["username"])
+                    or accounts.count_users(conn) == 1
+                )
+                if not allowed:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="legacy session is not linked to this account",
+                    )
+                sessions.adopt_legacy_session(conn, session_id, int(user["id"]))
+                row = sessions.session_row(conn, session_id)
+        elif int(owner_id) != int(user["id"]) and not user["is_admin"]:
+            raise HTTPException(status_code=403, detail="session belongs to another user")
+        return row
+
+    def _session_payload(request: Request, conn, session_id: int) -> dict:
+        row = _session_for_request(request, conn, session_id)
+        payload = sessions.state(conn, session_id)
+        if payload is None:
+            raise HTTPException(status_code=404, detail="session not found")
+        user = _auth_user(request)
+        owner_id = row["user_id"] if "user_id" in row.keys() else None
+        if user is not None and (
+            (owner_id is not None and int(owner_id) != int(user["id"]))
+            or (owner_id is None and bool(user["is_admin"]))
+        ):
+            payload.pop("token", None)
+        return payload
+
+    def _start_initial_admin(conn, request: Request, response: Response,
+                             username: str, password: str):
+        # The check and creation share an immediate write transaction so two
+        # simultaneous setup requests cannot create two first administrators.
+        with tx(conn):
+            if accounts.count_admins(conn) > 0:
+                raise HTTPException(status_code=409, detail="accounts already initialized")
+            try:
+                user = accounts.create_user(conn, username, password, is_admin=True)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        setup.mark_complete(conn, cfg)
+        app.state.setup_token = None
+        token = accounts.create_auth_session(conn, int(user["id"]))
+        _set_auth_cookie(response, request, token)
+        return user
 
     @app.middleware("http")
     async def auth_guard(request: Request, call_next):
         path = request.url.path
         public = path in {
             "/api/health", "/api/auth/status", "/api/auth/bootstrap",
-            "/api/auth/login", "/api/auth/logout",
+            "/api/auth/login",
+            "/api/setup/status", "/api/setup/complete",
         }
         if (not cfg.auth_required or not path.startswith("/api/") or public):
             return await call_next(request)
@@ -459,6 +570,21 @@ def create_app(config: Config | None = None) -> FastAPI:
                 headers={"WWW-Authenticate": "Cookie"},
             )
         request.state.auth_user = dict(user)
+        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+            origin = request.headers.get("origin") or request.headers.get("referer")
+            if origin:
+                parsed = urlsplit(origin)
+                host = request.headers.get("host", "")
+                if not parsed.netloc or parsed.netloc != host:
+                    return JSONResponse(
+                        {"detail": "cross-site request rejected"}, status_code=403,
+                    )
+                cookie = request.cookies.get(accounts.CSRF_COOKIE_NAME, "")
+                supplied = request.headers.get("x-csrf-token", "")
+                if not cookie or not supplied or not hmac.compare_digest(cookie, supplied):
+                    return JSONResponse(
+                        {"detail": "CSRF token required"}, status_code=403,
+                    )
         return await call_next(request)
 
     @app.middleware("http")
@@ -490,42 +616,106 @@ def create_app(config: Config | None = None) -> FastAPI:
         return response
 
     # ---- accounts ------------------------------------------------------
+    def _setup_required(conn) -> bool:
+        return setup.setup_required(conn, cfg)
+
+    @app.get("/api/setup/status")
+    def setup_status(conn=Depends(get_db)):
+        required = _setup_required(conn)
+        tracks = conn.execute("SELECT count(*) FROM tracks").fetchone()[0]
+        music_dir = str(cfg.music_dir)
+        return {
+            "setup_required": required,
+            "auth_required": cfg.auth_required,
+            "token_required": required,
+            "music_dir": music_dir,
+            "music_exists": Path(cfg.music_dir).is_dir(),
+            "tracks": int(tracks),
+            "scan": scans.status(),
+            "version": cfg.version,
+        }
+
     @app.get("/api/auth/status")
-    def auth_status(request: Request, conn=Depends(get_db)):
+    def auth_status(request: Request, response: Response, conn=Depends(get_db)):
         token = request.cookies.get(accounts.COOKIE_NAME)
         user = accounts.user_for_token(conn, token)
+        required = _setup_required(conn)
+        if user is not None and not request.cookies.get(accounts.CSRF_COOKIE_NAME):
+            _set_csrf_cookie(response, request)
         return {
             "auth_required": cfg.auth_required,
             "authenticated": user is not None,
-            "needs_bootstrap": accounts.count_users(conn) == 0,
+            "needs_bootstrap": required,
+            "setup_required": required,
+            "token_required": required,
             "user": ({
                 "id": int(user["id"]), "username": user["username"],
                 "is_admin": bool(user["is_admin"]),
             } if user else None),
         }
 
-    @app.post("/api/auth/bootstrap")
-    def auth_bootstrap(body: AuthCredentials, request: Request, response: Response,
-                       conn=Depends(get_db)):
-        if accounts.count_users(conn) != 0:
+    def _initial_setup_allowed(conn, request: Request, token: str) -> None:
+        if not _setup_required(conn):
             raise HTTPException(status_code=409, detail="accounts already initialized")
-        try:
-            user = accounts.create_user(
-                conn, body.username, body.password, is_admin=True
+        _rate_limit(
+            "bootstrap", request, limit=cfg.bootstrap_max_attempts,
+            window=cfg.bootstrap_window_seconds,
+        )
+        if not setup.token_matches(cfg, token):
+            _rate_limit(
+                "bootstrap", request, limit=cfg.bootstrap_max_attempts,
+                window=cfg.bootstrap_window_seconds, consume=True,
             )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        token = accounts.create_auth_session(conn, int(user["id"]))
-        _set_auth_cookie(response, request, token)
+            raise HTTPException(status_code=403, detail="invalid setup token")
+
+    @app.post("/api/auth/bootstrap")
+    def auth_bootstrap(body: BootstrapRequest, request: Request, response: Response,
+                       conn=Depends(get_db)):
+        token = body.token or request.headers.get("x-setup-token", "")
+        _initial_setup_allowed(conn, request, token)
+        user = _start_initial_admin(conn, request, response, body.username, body.password)
+        _clear_rate_limit("bootstrap", request)
         return {"ok": True, "user": {"id": int(user["id"]), "username": user["username"],
                                      "is_admin": True}}
+
+    @app.post("/api/setup/complete")
+    def setup_complete(body: SetupCompleteRequest, request: Request,
+                       response: Response, conn=Depends(get_db)):
+        _initial_setup_allowed(conn, request, body.token)
+        user = _start_initial_admin(conn, request, response, body.username, body.password)
+        _clear_rate_limit("bootstrap", request)
+        if body.start_scan:
+            try:
+                scans.start(full=False)
+            except RuntimeError:
+                pass
+            except Exception:
+                logger.exception("setup_scan_start_failed")
+        return {
+            "ok": True,
+            "user": {
+                "id": int(user["id"]), "username": user["username"],
+                "is_admin": True,
+            },
+            "setup_required": False,
+            "scan_started": bool(body.start_scan),
+        }
 
     @app.post("/api/auth/login")
     def auth_login(body: AuthCredentials, request: Request, response: Response,
                    conn=Depends(get_db)):
+        _rate_limit(
+            "login", request, limit=cfg.login_max_attempts,
+            window=cfg.login_window_seconds,
+        )
         user = accounts.authenticate(conn, body.username, body.password)
         if user is None:
+            _rate_limit(
+                "login", request, limit=cfg.login_max_attempts,
+                window=cfg.login_window_seconds, consume=True,
+            )
             raise HTTPException(status_code=401, detail="invalid username or password")
+        _clear_rate_limit("login", request)
         token = accounts.create_auth_session(conn, int(user["id"]))
         _set_auth_cookie(response, request, token)
         return {"ok": True, "user": {"id": int(user["id"]), "username": user["username"],
@@ -536,6 +726,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         token = request.cookies.get(accounts.COOKIE_NAME)
         accounts.revoke_token(conn, token)
         response.delete_cookie(accounts.COOKIE_NAME, path="/")
+        response.delete_cookie(accounts.CSRF_COOKIE_NAME, path="/")
         return {"ok": True}
 
     @app.post("/api/auth/password")
@@ -777,8 +968,11 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     # ---- sessions ------------------------------------------------------
     @app.post("/api/sessions", status_code=201)
-    def new_session(body: SessionRequest | None = None, conn=Depends(get_db)):
+    def new_session(request: Request, body: SessionRequest | None = None,
+                    conn=Depends(get_db)):
         body = body or SessionRequest()
+        user = _auth_user(request)
+        user_id = int(user["id"]) if user is not None else None
         reclaimed = sessions.reclaim_stale_sessions(
             conn, minutes=int(getattr(cfg, "session_stale_minutes", 30)),
         )
@@ -786,8 +980,16 @@ def create_app(config: Config | None = None) -> FastAPI:
             registry.stop(sid)
         # A stable client name lets the iPhone/iPad reclaim its previous
         # playback session after a restart instead of consuming another slot.
-        existing = sessions.reusable_session(conn, body.name)
+        existing = sessions.reusable_session(conn, body.name, user_id)
+        if (existing is not None and user_id is not None
+                and existing["user_id"] is None and user is not None
+                and not user["is_admin"]
+                and not sessions.legacy_name_matches_user(existing["name"], user["username"])
+                and accounts.count_users(conn) != 1):
+            existing = None
         if existing is not None:
+            if user_id is not None and existing["user_id"] is None:
+                sessions.adopt_legacy_session(conn, int(existing["id"]), user_id)
             return sessions.session_brief(existing)
         active_streams = conn.execute(
             "SELECT count(*) FROM sessions WHERE state='playing'"
@@ -797,25 +999,21 @@ def create_app(config: Config | None = None) -> FastAPI:
                 status_code=429,
                 detail="All playback streams are in use. Stop an active stream and retry.",
             )
-        return sessions.create_session(conn, body.name)
+        return sessions.create_session(conn, body.name, user_id)
 
     @app.get("/api/sessions/{session_id}")
-    def get_session(session_id: int, conn=Depends(get_db)):
-        result = sessions.state(conn, session_id)
-        if result is None:
-            raise HTTPException(status_code=404, detail="session not found")
-        return result
+    def get_session(session_id: int, request: Request, conn=Depends(get_db)):
+        return _session_payload(request, conn, session_id)
 
     @app.get("/api/sessions/{session_id}/dj")
-    def session_dj(session_id: int, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def session_dj(session_id: int, request: Request, conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         return commentary.comment_status(conn, session_id)
 
     @app.patch("/api/sessions/{session_id}/dj")
-    def update_session_dj(session_id: int, body: DjPrefsRequest, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def update_session_dj(session_id: int, body: DjPrefsRequest, request: Request,
+                          conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         try:
             commentary.update_prefs(
                 conn, session_id,
@@ -840,56 +1038,51 @@ def create_app(config: Config | None = None) -> FastAPI:
         }
 
     @app.post("/api/sessions/{session_id}/queue")
-    def queue_track(session_id: int, body: QueueRequest, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def queue_track(session_id: int, body: QueueRequest, request: Request,
+                    conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         try:
-            result = sessions.enqueue(conn, session_id, body.track_uid, replace=body.replace)
+            sessions.enqueue(conn, session_id, body.track_uid, replace=body.replace)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         if body.replace:
             registry.skip(session_id)
-        return result
+        return _session_payload(request, conn, session_id)
 
     @app.post("/api/sessions/{session_id}/skip")
-    def skip(session_id: int, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def skip(session_id: int, request: Request, conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         sessions.skip_current(conn, session_id)
         registry.skip(session_id)
-        return sessions.state(conn, session_id)
+        return _session_payload(request, conn, session_id)
 
     @app.post("/api/sessions/{session_id}/play")
-    def play(session_id: int, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def play(session_id: int, request: Request, conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         sessions.set_state(conn, session_id, "playing")
-        return sessions.state(conn, session_id)
+        return _session_payload(request, conn, session_id)
 
     @app.post("/api/sessions/{session_id}/pause")
-    def pause(session_id: int, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def pause(session_id: int, request: Request, conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         sessions.set_state(conn, session_id, "paused")
-        return sessions.state(conn, session_id)
+        return _session_payload(request, conn, session_id)
 
     @app.post("/api/sessions/{session_id}/stop")
-    def stop(session_id: int, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def stop(session_id: int, request: Request, conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         sessions.stop_session(conn, session_id)
         registry.stop(session_id)
-        return sessions.state(conn, session_id)
+        return _session_payload(request, conn, session_id)
 
     # ---- client-paced playback (primary PWA path) ----------------------
     @app.post("/api/sessions/{session_id}/claim")
-    def claim(session_id: int, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def claim(session_id: int, request: Request, conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         item = sessions.claim_next(conn, session_id)
         if item is not None:
             sessions.set_state(conn, session_id, "playing")
-        state = sessions.state(conn, session_id)
+        state = _session_payload(request, conn, session_id)
         # Prefetch the next non-direct track while the current one is playing.
         for queued in state.get("queue", []):
             if queued.get("status") == "queued" and queued.get("path"):
@@ -900,35 +1093,33 @@ def create_app(config: Config | None = None) -> FastAPI:
         return state
 
     @app.post("/api/sessions/{session_id}/previous")
-    def previous(session_id: int, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def previous(session_id: int, request: Request, conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         previous = sessions.previous_track(conn, session_id)
-        state = sessions.state(conn, session_id)
+        state = _session_payload(request, conn, session_id)
         if previous is None:
             return {"previous": False, **state}
         item = sessions.claim_next(conn, session_id)
-        return {"previous": item is not None, **sessions.state(conn, session_id)}
+        return {"previous": item is not None, **_session_payload(request, conn, session_id)}
 
     @app.post("/api/sessions/{session_id}/progress")
-    def progress(session_id: int, body: ProgressRequest, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def progress(session_id: int, body: ProgressRequest, request: Request,
+                 conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         ok = sessions.update_progress(conn, session_id, body.item_id, body.position)
         return {"ok": ok}
 
     @app.post("/api/sessions/{session_id}/complete")
-    def complete(session_id: int, body: CompleteRequest, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def complete(session_id: int, body: CompleteRequest, request: Request,
+                 conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         sessions.complete(conn, session_id, body.item_id, "played")
-        return sessions.state(conn, session_id)
+        return _session_payload(request, conn, session_id)
 
     @app.post("/api/sessions/{session_id}/client-event")
-    def client_event(session_id: int, body: ClientEventRequest,
+    def client_event(session_id: int, body: ClientEventRequest, request: Request,
                      conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+        _session_for_request(request, conn, session_id)
         logger.info(
             "client_event session=%s event=%s uid=%s format=%s pos=%s duration=%s "
             "ready=%s network=%s error=%s src=%s visibility=%s",
@@ -1143,9 +1334,9 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     # ---- session station controls --------------------------------------
     @app.post("/api/sessions/{session_id}/genre")
-    def play_genre(session_id: int, body: GenrePlayRequest, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def play_genre(session_id: int, body: GenrePlayRequest, request: Request,
+                   conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         try:
             stations.start_genre_station(
                 conn, session_id, body.genre,
@@ -1154,25 +1345,24 @@ def create_app(config: Config | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         # This is a station change: the client will claim the new current track.
-        return sessions.state(conn, session_id)
+        return _session_payload(request, conn, session_id)
 
     @app.post("/api/sessions/{session_id}/station")
-    def play_station(session_id: int, body: StationPlayRequest, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def play_station(session_id: int, body: StationPlayRequest, request: Request,
+                     conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         try:
             stations.start_station(conn, session_id, body.station_id)
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         _enqueue_station_context(conn, session_id, body.station_id)
         registry.skip(session_id)
-        return sessions.state(conn, session_id)
+        return _session_payload(request, conn, session_id)
 
     @app.post("/api/sessions/{session_id}/station/create", status_code=201)
     def create_and_play_station(session_id: int, body: StationCreatePlayRequest,
-                                conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+                                request: Request, conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         try:
             station = stations.create_station(
                 conn,
@@ -1186,15 +1376,14 @@ def create_app(config: Config | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _enqueue_station_context(conn, session_id, int(station["id"]))
         registry.skip(session_id)
-        return {"station": station, "session": sessions.state(conn, session_id)}
+        return {"station": station, "session": _session_payload(request, conn, session_id)}
 
     @app.delete("/api/sessions/{session_id}/station")
-    def leave_station(session_id: int, conn=Depends(get_db)):
-        if sessions.session_row(conn, session_id) is None:
-            raise HTTPException(status_code=404, detail="session not found")
+    def leave_station(session_id: int, request: Request, conn=Depends(get_db)):
+        _session_for_request(request, conn, session_id)
         stations.leave_station(conn, session_id)
         registry.skip(session_id)
-        return sessions.state(conn, session_id)
+        return _session_payload(request, conn, session_id)
 
     # ---- enrichment ----------------------------------------------------
     @app.get("/api/enrichment/status")
@@ -1302,10 +1491,14 @@ def create_app(config: Config | None = None) -> FastAPI:
                                  conn=Depends(get_db)):
         _require_admin(request)
         try:
-            ai_providers.save_settings(conn, body if isinstance(body, dict) else {})
+            ai_providers.save_settings(
+                conn, body if isinstance(body, dict) else {}, cfg,
+            )
             commentary_manager.reload_ai_settings(conn)
             if commentary_manager.enabled:
                 commentary_manager.start()
+        except ai_providers.EnvironmentOverrideError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return ai_providers.public_settings(conn, cfg)
@@ -1316,6 +1509,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         _require_admin(request)
         if body.target not in {"llm", "tts"}:
             raise HTTPException(status_code=400, detail="invalid credential target")
+        loaded = ai_providers.load_settings(conn, cfg)
+        if f"{body.target}.key_file" in loaded["managed"]:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{body.target}.key_file is controlled by an environment variable",
+            )
         try:
             path = ai_providers.save_secret(cfg, body.target, body.api_key)
             ai_providers.set_key_file(conn, body.target, path)

@@ -7,7 +7,7 @@
   <meta name="description" content="DJ-T — self-hosted radio">
   <title>DJ-T</title>
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="stylesheet" href="/static/style.css?v=m6.9.0">
+  <link rel="stylesheet" href="/static/style.css?v=m6.10.0">
 </head>
 <body>
   <div id="app" class="app">
@@ -399,9 +399,20 @@
       <div class="login-brand"><span class="mark">✳</span> DJ-T</div>
       <h1 id="login-title">Sign in</h1>
       <p id="login-sub" class="muted">Your self-hosted radio.</p>
+      <label id="setup-token-wrap" hidden>One-time setup token
+        <input id="setup-token" autocomplete="off" autocapitalize="none" spellcheck="false"
+               aria-label="One-time setup token">
+        <span id="setup-token-help" class="login-help">Find it in the container logs (initial_setup_token).</span>
+      </label>
+      <div id="setup-library" class="setup-library" hidden>
+        <div class="eyebrow">Music library</div>
+        <p id="setup-library-summary" class="muted">Checking the music mount…</p>
+        <label class="switch-row compact"><input id="setup-start-scan" type="checkbox" checked><span>Index the library now in the background</span></label>
+      </div>
       <label>Username<input id="login-username" autocomplete="username" autocapitalize="none" aria-label="Username" required></label>
       <label>Password<input id="login-password" type="password" autocomplete="current-password" aria-label="Password" required></label>
       <label id="login-confirm-wrap" hidden>Confirm password<input id="login-confirm" type="password" autocomplete="new-password" aria-label="Confirm password"></label>
+      <p id="setup-optional-note" class="login-help" hidden>AI providers, DJ personality, and weather are optional and can be configured after setup.</p>
       <div id="login-error" class="form-error" role="alert"></div>
       <button id="login-submit" class="primary" type="submit">Sign In</button>
     </form>
@@ -549,6 +560,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=m6.9.0" defer></script>
+  <script src="/static/app.js?v=m6.10.0" defer></script>
 </body>
 </html>

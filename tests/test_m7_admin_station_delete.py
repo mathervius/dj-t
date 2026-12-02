@@ -19,6 +19,7 @@ def _admin_client(station_library):
     client = TestClient(app)
     response = client.post("/api/auth/bootstrap", json={
         "username": ADMIN, "password": ADMIN_PASSWORD,
+        "token": client.app.state.setup_token,
     })
     assert response.status_code == 200, response.text
     return app, client

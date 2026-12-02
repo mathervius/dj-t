@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     id INTEGER PRIMARY KEY,
     token TEXT UNIQUE NOT NULL,
     name TEXT,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     state TEXT NOT NULL DEFAULT 'idle'
         CHECK (state IN ('idle', 'playing', 'paused', 'stopped')),
     current_item_id INTEGER,
@@ -860,6 +861,24 @@ def _migrate_v4(conn: sqlite3.Connection) -> None:
         )
 
 
+def _migrate_v13(conn: sqlite3.Connection) -> None:
+    """Link playback sessions to accounts for per-user ownership.
+
+    Existing sessions stay unowned until a listener or administrator accesses
+    them; that preserves active clients across the upgrade without pretending
+    the old data can prove ownership.
+    """
+    columns = _table_columns(conn, "sessions")
+    if "user_id" not in columns:
+        conn.execute(
+            "ALTER TABLE sessions ADD COLUMN user_id INTEGER "
+            "REFERENCES users(id) ON DELETE SET NULL"
+        )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id, updated_at)"
+    )
+
+
 def _migrate_v12(conn: sqlite3.Connection) -> None:
     existing = _table_columns(conn, "sessions")
     if "last_progress_at" not in existing:
@@ -1088,6 +1107,8 @@ def init_db(db_path: str | Path) -> None:
                 _migrate_v11(conn)
             if version < 12:
                 _migrate_v12(conn)
+            if version < 13:
+                _migrate_v13(conn)
             if version != SCHEMA_VERSION:
                 conn.execute(
                     "UPDATE meta SET value=? WHERE key='schema_version'",

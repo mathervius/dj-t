@@ -167,6 +167,7 @@ def test_admin_ai_endpoints_are_admin_only_and_persist(station_library):
     admin = TestClient(app)
     assert admin.post("/api/auth/bootstrap", json={
         "username": "Admin", "password": "correct-horse-9",
+        "token": admin.app.state.setup_token,
     }).status_code == 200
     assert admin.post("/api/admin/users", json={
         "username": "Listener", "password": "listener-pass-9", "is_admin": False,

@@ -13,7 +13,7 @@
   const $ = (id) => document.getElementById(id);
   const audio = $("audio");
   const isMobile = () => window.matchMedia("(max-width: 800px)").matches;
-  const AUTH = { user: null, required: true, needsBootstrap: false };
+  const AUTH = { user: null, required: true, needsBootstrap: false, setup: null };
   const S = {
     session: null,
     stations: [],
@@ -131,21 +131,59 @@
   }
 
   // ---------- auth ----------
+  function csrfCookie() {
+    return (document.cookie.split("; ").find((item) => item.startsWith("djt_csrf=")) || "")
+      .split("=").slice(1).join("=");
+  }
+
+  async function loadSetupStatus() {
+    try {
+      const status = await fetch("/api/setup/status", { cache: "no-store" })
+        .then((response) => response.json());
+      AUTH.setup = status;
+      const summary = $("setup-library-summary");
+      if (summary) {
+        if (!status.music_exists) {
+          summary.textContent = `Music folder is not mounted: ${status.music_dir}`;
+          summary.className = "form-error";
+        } else {
+          const tracks = Number(status.tracks || 0);
+          summary.textContent = `Music folder: ${status.music_dir} · ${tracks} indexed track${tracks === 1 ? "" : "s"}`;
+          summary.className = "muted";
+        }
+      }
+      const scan = $("setup-start-scan");
+      if (scan) scan.checked = Number(status.tracks || 0) === 0;
+    } catch (error) {
+      const summary = $("setup-library-summary");
+      if (summary) {
+        summary.textContent = `Could not check the music mount: ${error.message}`;
+        summary.className = "form-error";
+      }
+    }
+  }
+
   function showLogin(needsBootstrap = false) {
     AUTH.needsBootstrap = Boolean(needsBootstrap);
     const screen = $("login-screen");
     if (!screen) return;
     audio.pause();
     screen.hidden = false;
-    $("login-title").textContent = needsBootstrap ? "Create admin" : "Sign in";
+    $("login-title").textContent = needsBootstrap ? "Set up DJ-T" : "Sign in";
     $("login-sub").textContent = needsBootstrap
-      ? "No accounts exist yet. Create the first admin."
+      ? "Use the one-time token from the container logs to create the first administrator."
       : "Your self-hosted radio.";
     $("login-confirm-wrap").hidden = !needsBootstrap;
     $("login-confirm").required = Boolean(needsBootstrap);
-    $("login-submit").textContent = needsBootstrap ? "Create admin" : "Sign In";
+    $("setup-token-wrap").hidden = !needsBootstrap;
+    $("setup-token").required = Boolean(needsBootstrap);
+    $("setup-library").hidden = !needsBootstrap;
+    $("setup-optional-note").hidden = !needsBootstrap;
+    $("login-submit").textContent = needsBootstrap ? "Complete setup" : "Sign In";
+    $("login-password").autocomplete = needsBootstrap ? "new-password" : "current-password";
     $("login-error").textContent = "";
-    $("login-username").focus();
+    if (needsBootstrap) loadSetupStatus();
+    (needsBootstrap ? $("setup-token") : $("login-username")).focus();
   }
 
   function hideLogin() {
@@ -172,15 +210,21 @@
       error.textContent = "Passwords do not match.";
       return;
     }
-    const path = AUTH.needsBootstrap ? "/api/auth/bootstrap" : "/api/auth/login";
+    const path = AUTH.needsBootstrap ? "/api/setup/complete" : "/api/auth/login";
+    const body = AUTH.needsBootstrap ? {
+      token: $("setup-token").value.trim(),
+      username, password,
+      start_scan: Boolean($("setup-start-scan").checked),
+    } : { username, password };
     try {
       const response = await fetch(path, {
         method: "POST", credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify(body),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.detail || "Sign in failed");
+      if (AUTH.needsBootstrap) sessionStorage.setItem("djt.setupComplete", "1");
       window.location.reload();
     } catch (err) {
       error.textContent = err.message || "Sign in failed";
@@ -386,6 +430,12 @@
       hideLogin();
       syncProfile();
       await init();
+      if (AUTH.user && AUTH.user.is_admin
+          && sessionStorage.getItem("djt.setupComplete")) {
+        sessionStorage.removeItem("djt.setupComplete");
+        openAI();
+        aiStatus("Setup complete. Configure AI providers, DJ personality, or weather now, or close this screen to enter the player.", true);
+      }
     } catch (err) {
       showLogin(false);
       $("login-error").textContent = `Could not connect: ${err.message}`;
@@ -394,6 +444,11 @@
 
   async function api(path, options = {}) {
     const opts = { ...options, headers: { ...(options.headers || {}) } };
+    const method = String(opts.method || "GET").toUpperCase();
+    if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+      const csrf = csrfCookie();
+      if (csrf) opts.headers["X-CSRF-Token"] = csrf;
+    }
     if (opts.body !== undefined && typeof opts.body !== "string") {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(opts.body);
@@ -2358,6 +2413,40 @@
 
   // ---------- admin AI providers ----------
   let aiLoaded = null;
+  const AI_MANAGED_FIELDS = {
+    "llm.enabled": "ai-llm-enabled", "llm.provider": "ai-llm-provider",
+    "llm.endpoint": "ai-llm-endpoint", "llm.model": "ai-llm-model",
+    "llm.key_file": "ai-llm-key", "llm.timeout": "ai-llm-timeout",
+    "llm.max_tokens": "ai-llm-max-tokens", "llm.temperature": "ai-llm-temperature",
+    "llm.top_p": "ai-llm-top-p",
+    "tts.enabled": "ai-tts-enabled", "tts.provider": "ai-tts-provider",
+    "tts.fallback": "ai-tts-fallback", "tts.endpoint": "ai-tts-endpoint",
+    "tts.model": "ai-tts-model", "tts.voice": "ai-tts-voice",
+    "tts.reference": "ai-tts-reference", "tts.key_file": "ai-tts-key",
+    "tts.timeout": "ai-tts-timeout", "tts.speed": "ai-tts-speed",
+    "persona.commentary_enabled": "ai-commentary-enabled",
+    "persona.dj_name": "ai-dj-name",
+    "persona.personality": "ai-personality",
+    "persona.speaking_style": "ai-speaking-style",
+    "persona.frequency": "ai-frequency",
+    "weather.enabled": "ai-weather-enabled",
+    "weather.zip": "ai-weather-zip", "weather.timezone": "ai-weather-timezone",
+  };
+
+  function markAIManaged(managed) {
+    const names = new Set(managed || []);
+    for (const [field, id] of Object.entries(AI_MANAGED_FIELDS)) {
+      const el = $(id);
+      if (!el) continue;
+      const controlled = names.has(field);
+      el.disabled = controlled;
+      const label = el.closest("label");
+      if (label) {
+        label.classList.toggle("env-managed", controlled);
+        label.title = controlled ? "Controlled by an environment variable" : "";
+      }
+    }
+  }
 
   function aiValue(id) { return $(id)?.value ?? ""; }
   function aiChecked(id) { return Boolean($(id)?.checked); }
@@ -2413,6 +2502,7 @@
       ].filter(Boolean).join(" · ");
       badge.textContent = keyState || "No keys configured";
     }
+    markAIManaged(managed);
     aiStatus(managed.length ? `Environment-managed: ${managed.join(", ")}` : "", false);
   }
 

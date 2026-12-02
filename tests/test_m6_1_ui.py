@@ -41,10 +41,10 @@ def test_player_first_shell_has_stations_profile_and_up_next(station_library):
     assert 'id="sponsors-enabled"' not in html
 
     # The versioned shell assets exist and carry the new UI.
-    css = client.get("/static/style.css", params={"v": "m6.9.0"})
+    css = client.get("/static/style.css", params={"v": "m6.10.0"})
     assert css.status_code == 200
     assert "(max-width: 800px)" in css.text
-    js = client.get("/static/app.js", params={"v": "m6.9.0"})
+    js = client.get("/static/app.js", params={"v": "m6.10.0"})
     assert js.status_code == 200
     assert "/api/stations" in js.text
     assert "renderStationList" in js.text
@@ -57,6 +57,7 @@ def test_shared_station_can_be_renamed_then_edited(station_library):
     client = TestClient(create_app(cfg))
     resp = client.post("/api/auth/bootstrap", json={
         "username": ADMIN, "password": PASSWORD,
+        "token": client.app.state.setup_token,
     })
     assert resp.status_code == 200, resp.text
     created = client.post("/api/stations", json={
@@ -87,6 +88,7 @@ def test_authenticated_user_can_change_own_password(station_library):
     client = TestClient(app)
     assert client.post("/api/auth/bootstrap", json={
         "username": ADMIN, "password": PASSWORD,
+        "token": client.app.state.setup_token,
     }).status_code == 200
 
     changed = client.post("/api/auth/password", json={
@@ -112,6 +114,7 @@ def test_password_change_rejects_wrong_current_password(station_library):
     client = TestClient(create_app(cfg))
     assert client.post("/api/auth/bootstrap", json={
         "username": ADMIN, "password": PASSWORD,
+        "token": client.app.state.setup_token,
     }).status_code == 200
     response = client.post("/api/auth/password", json={
         "current_password": "not-the-password",

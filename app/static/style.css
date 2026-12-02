@@ -1041,6 +1041,12 @@ textarea { resize: vertical; line-height: 1.45; }
 .login-card h1 { font-size: 1.55rem; margin: 3px 0 0; }
 .login-card label { display: grid; gap: 5px; color: var(--muted); font-size: .82rem; }
 .login-card input { width: 100%; }
+.login-help { color: var(--muted-2); font-size: .72rem; line-height: 1.45; }
+.setup-library { display: grid; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; background: var(--panel-2); }
+.setup-library .eyebrow { color: var(--muted-2); }
+.setup-library .switch-row.compact { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .76rem; }
+.setup-library .switch-row.compact input { width: auto; }
+.login-card .form-error:empty { display: none; }
 .muted { color: var(--muted); }
 .muted.small-copy { font-size: .78rem; }
 
@@ -1279,6 +1285,8 @@ textarea { resize: vertical; line-height: 1.45; }
 .ai-actions audio { max-width: 260px; height: 30px; }
 .switch-row.compact { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .74rem; }
 .switch-row.compact input { width: auto; }
+.ai-grid label.env-managed { opacity: .62; }
+.ai-grid label.env-managed::after { content: " · environment-controlled"; color: var(--warning); font-size: .68rem; }
 @media (max-width: 800px) {
   .ai-content { padding: 12px 14px 30px; }
   .ai-message { padding: 0 14px; }

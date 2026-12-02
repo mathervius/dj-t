@@ -15,20 +15,32 @@ multi-tenant hosting platform.
 
 ## Known baseline limitations
 
-The following are documented for the next milestone rather than silently
-considered complete:
+Implemented safeguards:
 
-- first-admin bootstrap does not yet have a one-time setup token;
-- login/bootstrap rate limiting is not built in;
-- CSRF protection is not explicit beyond cookie SameSite behavior;
-- authenticated users currently share station/session visibility in the
-  household model, and session payloads include legacy stream tokens;
-- the legacy `/stream/{token}` route sits outside the `/api` auth middleware;
-- no built-in TLS termination.
+- first-run setup uses a random one-time token in `/data/setup-token` and the
+  container log; the token is removed after the first administrator exists;
+- login and first-run setup attempts are rate limited in-process;
+- browser requests with `Origin`/`Referer` require a matching CSRF cookie and
+  `X-CSRF-Token` header for state-changing API calls;
+- playback sessions have a `user_id`; cross-account access is rejected and
+  stream tokens are only returned to their owner (administrators can monitor
+  sessions but do not receive another user's stream token);
+- stations remain intentionally shared; administrators retain Active Streamers
+  and management access.
+
+Remaining limitations:
+
+- rate-limit state is in memory and resets on container restart;
+- legacy pre-ownership sessions are adopted only when their stable client name
+  matches the account or the installation had one account at upgrade time;
+- the `/stream/{token}` route is a bearer capability and sits outside the API
+  cookie middleware;
+- no built-in TLS termination or external identity provider;
+- chart-data redistribution terms remain unresolved for publication.
 
 Use a reverse proxy with request limits, TLS, and access controls appropriate to
-your deployment. Do not expose the current baseline publicly until the setup and
-session-ownership hardening milestone is complete.
+your deployment. Do not expose an instance publicly until you have reviewed the
+configuration and accepted the remaining limitations.
 
 ## Reporting
 

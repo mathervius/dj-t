@@ -9,7 +9,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-APP_VERSION = "m6.9.0"
+APP_VERSION = "m6.10.0"
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -45,6 +45,10 @@ class Config:
     session_ttl_hours: int = 72
     session_stale_minutes: int = 30
     auth_required: bool = True
+    login_max_attempts: int = 10
+    login_window_seconds: int = 300
+    bootstrap_max_attempts: int = 5
+    bootstrap_window_seconds: int = 600
     chunk_bytes: int = 8192
     queue_chunks: int = 16
     stream_lead_seconds: float = 2.0
@@ -101,6 +105,12 @@ class Config:
             session_ttl_hours=_env_int("DJT_SESSION_TTL_HOURS", 72, 1, 24 * 30),
             session_stale_minutes=_env_int("DJT_SESSION_STALE_MINUTES", 30, 1, 24 * 60),
             auth_required=_env_bool("DJT_AUTH_REQUIRED", True),
+            login_max_attempts=_env_int("DJT_LOGIN_MAX_ATTEMPTS", 10, 1, 100),
+            login_window_seconds=_env_int("DJT_LOGIN_WINDOW_SECONDS", 300, 10, 86400),
+            bootstrap_max_attempts=_env_int("DJT_BOOTSTRAP_MAX_ATTEMPTS", 5, 1, 100),
+            bootstrap_window_seconds=_env_int(
+                "DJT_BOOTSTRAP_WINDOW_SECONDS", 600, 10, 86400
+            ),
             chunk_bytes=_env_int("DJT_CHUNK_BYTES", 8192, 1024, 65536),
             queue_chunks=_env_int("DJT_QUEUE_CHUNKS", 16, 2, 256),
             stream_lead_seconds=float(os.environ.get("DJT_STREAM_LEAD_SECONDS", "2.0")),

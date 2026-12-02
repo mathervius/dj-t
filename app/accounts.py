@@ -17,6 +17,7 @@ import sqlite3
 from .db import now_iso
 
 COOKIE_NAME = "djt_auth"
+CSRF_COOKIE_NAME = "djt_csrf"
 COOKIE_MAX_AGE = 5 * 365 * 24 * 60 * 60
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 200

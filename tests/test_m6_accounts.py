@@ -20,8 +20,10 @@ def _client(cfg):
 
 
 def _bootstrap(client, username=ADMIN, password=ADMIN_PASSWORD):
+    token = getattr(client.app.state, "setup_token", None)
     response = client.post(
-        "/api/auth/bootstrap", json={"username": username, "password": password}
+        "/api/auth/bootstrap",
+        json={"username": username, "password": password, "token": token},
     )
     assert response.status_code == 200, response.text
     return response
@@ -110,6 +112,7 @@ def test_admin_manages_users_reset_revoke_enable_and_delete(station_library):
     assert [u["username"] for u in admin.get("/api/admin/users").json()["items"]] == ["Admin"]
     assert admin.post("/api/auth/bootstrap", json={
         "username": "Other", "password": "other-password-9",
+        "token": getattr(admin.app.state, "setup_token", None),
     }).status_code == 409
 
 

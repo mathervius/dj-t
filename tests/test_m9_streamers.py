@@ -114,6 +114,7 @@ def test_active_streamers_endpoint_is_admin_only(station_library):
     admin = TestClient(app)
     assert admin.post("/api/auth/bootstrap", json={
         "username": "Admin", "password": "correct-horse-9",
+        "token": admin.app.state.setup_token,
     }).status_code == 200
     assert admin.post("/api/admin/users", json={
         "username": "Listener", "password": "listener-pass-9", "is_admin": False,
@@ -186,7 +187,7 @@ def test_schema_11_migrates_last_progress_at(tmp_path):
         assert "last_progress_at" in columns
         assert conn.execute(
             "SELECT value FROM meta WHERE key='schema_version'"
-        ).fetchone()[0] == "12"
+        ).fetchone()[0] == "13"
     finally:
         conn.close()
 

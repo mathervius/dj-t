@@ -12,7 +12,9 @@ Configuration is applied in this order:
 
 Environment values are intended for automated deployments. If an environment
 variable is set, it overrides the corresponding saved value. Blank environment
-variables are treated as unset.
+variables are treated as unset. The admin screen marks environment-managed
+fields and disables their controls; a save that attempts to change one is
+rejected instead of reporting success while the environment still wins.
 
 ## Text / LLM providers
 

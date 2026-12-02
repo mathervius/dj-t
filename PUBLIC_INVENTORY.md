@@ -20,7 +20,7 @@ native iOS client is intentionally maintained separately for now.
 | `requirements-dev.txt` | Test/development dependencies | Included for contributors |
 | `pyproject.toml` | Project metadata and dependency groups | Included |
 | `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` | Project and dependency notices | Included |
-| `README.md`, `SECURITY.md`, `docs/` | Public documentation, including AI provider and licensing guidance | Included |
+| `README.md`, `SECURITY.md`, `docs/` | Public documentation, including setup, AI provider, migration, security, and licensing guidance | Included |
 
 ## Excluded
 

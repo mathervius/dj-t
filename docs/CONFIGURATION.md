@@ -33,6 +33,27 @@ same environment to the container.
 | `DJT_ENRICH_RETRY_MINUTES` | `60` | Retry delay |
 | `DJT_ENRICH_COVERAGE_BATCH` | `8` | Automatic coverage batch |
 
+## Authentication and setup
+
+First-run setup requires a one-time token written to the container log as
+`initial_setup_token=...`. The token is persisted at `/data/setup-token` while
+setup is incomplete so a restart during setup can continue; it is deleted after
+the first administrator is created. Existing installations with an enabled
+administrator skip the setup screen automatically.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `DJT_AUTH_REQUIRED` | `1` | Require account login and setup |
+| `DJT_LOGIN_MAX_ATTEMPTS` | `10` | Failed logins per client before temporary block |
+| `DJT_LOGIN_WINDOW_SECONDS` | `300` | Login block window |
+| `DJT_BOOTSTRAP_MAX_ATTEMPTS` | `5` | Invalid setup-token attempts before temporary block |
+| `DJT_BOOTSTRAP_WINDOW_SECONDS` | `600` | Setup block window |
+
+Browser cookie authentication uses `SameSite=Lax`, same-origin checks, and a
+readable CSRF cookie/header pair. Native clients that do not send browser
+`Origin`/`Referer` headers remain compatible. Login and setup failures are rate
+limited in memory; rate-limit state resets when the container restarts.
+
 ## AI, commentary, and TTS
 
 See `docs/AI_PROVIDERS.md` for supported APIs, discovery, testing, and cache
