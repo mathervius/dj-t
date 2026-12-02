@@ -1,95 +1,280 @@
 # DJ-T
 
-DJ-T is a self-hosted music radio server. It indexes a local music library and
-serves a continuous, server-owned radio experience to the bundled web player
-and compatible native clients.
+**Your music. Your AI. Your radio.**
 
-This repository is the **public server baseline**. The native iOS source is
-kept separately for now.
+DJ-T is a free, community-oriented, self-hosted music radio server. It indexes
+your local library and turns it into a continuous, server-owned listening
+experience for the bundled web player and compatible native clients.
+
+DJ-T is a hobby project, not a commercial service. There is no guaranteed
+availability, hosted offering, or commercial support commitment.
+
+![DJ-T desktop player](docs/screenshots/player-desktop.jpg)
+
+<p align="center">
+  <img src="docs/screenshots/player-mobile.jpg" alt="DJ-T mobile player" width="260">
+</p>
+
+Screenshots use synthetic test music and test station names.
 
 ## Features
 
-- Local music library scanning and metadata extraction
+- Local-library scanning and metadata extraction
 - SQLite-backed catalog, stations, queues, and play history
-- Server-paced/client-paced playback and finite-file audio delivery
-- Optional metadata enrichment and lyrics lookup
-- Optional AI commentary, weather, and TTS through operator-configured
-  providers, with an admin AI settings screen
-- Admin web UI for users, stations, metadata, enrichment, and active listeners
-- Single all-in-one container; no external database, broker, or inference
-  service required
+- Server-paced/client-paced playback with finite-file range delivery
+- Shared station library with per-account playback sessions
+- Optional DJ commentary, weather, and TTS
+- Admin UI for users, stations, metadata, enrichment, Active Streamers, and AI
+  providers
+- Optional metadata, lyrics, and chart evidence from operator-configured sources
+- One all-in-one container; no external database, broker, or inference engine
+- Works fully without AI or cloud services
 
 ## Quick start
 
-1. Copy `.env.example` to `.env` and set `MUSIC_DIR` and `DATA_DIR`.
-2. Put your music library in `MUSIC_DIR` (mounted read-only at `/music`).
-3. Build and start:
+### What you need
+
+- Docker Engine with Docker Compose v2
+- A music directory readable by the container
+- A writable application-data directory
+
+### Install from a source checkout
 
 ```sh
+cp .env.example .env
+# Edit .env and set at minimum:
+#   MUSIC_DIR=/absolute/path/to/music
+#   DATA_DIR=/absolute/path/to/dj-t-data
+#   PUID / PGID if the directories are owned by another host user
 docker compose up -d --build
 ```
 
-4. Find the one-time setup token in the container log:
+### Install a released image
+
+Once an image has been published by an authorized release, set `DJT_IMAGE` in
+`.env` and run:
 
 ```sh
-docker compose logs web | grep initial_setup_token
+docker compose pull
+docker compose up -d --no-build
 ```
 
-5. Open `http://127.0.0.1:8080/`, enter the token, create the first
-   administrator, confirm the music mount, and start indexing. The setup token
-   is invalidated immediately after the administrator is created.
+The Compose file defaults to the local image tag `dj-t:local` for source
+checkouts. It requires no `.env` file; settings listed there are optional.
 
-Existing installations with an administrator account skip setup automatically.
+### Get the setup token and finish setup
 
-The first run has no configured AI/TTS provider and no default weather location.
-Music playback, scanning, stations, metadata, and the web UI work without any
-cloud service.
+```sh
+docker compose logs dj-t | grep initial_setup_token
+```
 
-## Configuration
+Open `http://127.0.0.1:8080/`, enter the one-time token, create the first
+administrator, confirm the music mount, and optionally start indexing. The token
+is deleted after the administrator is created and is not shown by the API.
 
-See `.env.example`, `docs/CONFIGURATION.md`, `docs/AI_PROVIDERS.md`, and
-`docs/PRODUCTION_MIGRATION.md`.
-Administrators can change AI providers and voice/persona settings in the web UI
-without rebuilding or restarting the container.
+Then create a station from the station drawer and press play.
 
-Important:
+## First-run setup
 
-- `/music` must contain your library and is mounted read-only.
-- `/data` holds SQLite, artwork, caches, and backups; keep it on local disk.
-- If enrichment is enabled, set a real contact URL or email in
-  `DJT_ENRICH_CONTACT`.
-- Optional LLM/TTS configuration is not required for playback. Configure only
-  providers you are authorized to use.
-- Never commit `.env`, credentials, databases, setup tokens, downloaded lyrics,
-  or provider response caches. The setup token lives in `/data/setup-token`
-  while setup is in progress and is removed after completion.
+A fresh installation has no configured AI provider. Setup is a one-time browser
+flow:
 
-## Development
+1. Read the token from `docker compose logs dj-t`.
+2. Create the administrator account.
+3. Confirm the music folder and choose whether to index it in the background.
+4. Optionally open **AI providers** to configure LLM/TTS, DJ personality, and
+   weather; close it to enter the player.
+
+Existing installations with an enabled administrator bypass setup. Container
+restarts do not reopen administrator provisioning.
+
+The token is stored at `/data/setup-token` with mode `600` only while setup is
+incomplete, so a restart during setup can continue with the same token.
+
+## AI and TTS providers
+
+No provider is configured or required by default. Configure providers later from
+the administrator **AI providers** screen. See `docs/AI_PROVIDERS.md` for request
+shapes, precedence, discovery, and cache behavior.
+
+| Type | Supported providers |
+|---|---|
+| Text / LLM | OpenAI-compatible `/v1/chat/completions`, native Ollama, CommandCode-compatible preset |
+| Speech / TTS | OpenAI-compatible `/v1/audio/speech`, OpenAI Realtime, Chatterbox/ComfyUI, Kokoro-compatible speech API |
+| Weather | Optional local ZIP/timezone configuration through the admin screen |
+
+Provider changes take effect without restarting the container and do not
+interrupt active playback. A provider failure skips commentary or uses the
+deterministic DJ fallback; music playback is never on the provider path.
+
+API keys entered in the admin UI are written to protected files under
+`/data/secrets`, not to SQLite or API responses. Environment-managed settings
+are labelled and cannot be silently overridden by the UI.
+
+## Running without AI
+
+Leave LLM and TTS disabled. Scanning, stations, queues, playback, metadata,
+lyrics, and the web player work normally. Weather and commentary remain off until
+configured. No cloud service or external inference engine is required.
+
+## Music library
+
+- Mount the library read-only at `/music` (or set `MUSIC_DIR`).
+- Supported file types: MP3, FLAC, M4A/AAC, OGG/Opus, WAV, AIFF, APE, and WMA.
+- Embedded tags are preferred; sidecar `.lrc`, `.txt`, and cover images are used
+  where available.
+- Keep the library on a local filesystem or a stable network mount. Very large
+  libraries scan best with adequate CPU and memory.
+- Optional scan roots can limit indexing to subdirectories.
+- Do not put the library inside `/data`.
+
+The container's default user is UID/GID `10001`. If your host directories are
+owned by another user, set `PUID` and `PGID` in `.env`, or make the data
+directory writable by UID 10001. The music mount only needs read access.
+
+## Reverse proxy and HTTPS
+
+Put DJ-T behind a trusted reverse proxy and do not expose the container port
+directly to the public internet. Bind it to localhost if the proxy runs on the
+same host:
+
+```yaml
+ports:
+  - "127.0.0.1:8080:8080"
+```
+
+An nginx example:
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name radio.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/radio.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/radio.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+}
+```
+
+Review `SECURITY.md` before exposing an instance. The app does not bundle TLS
+termination, an identity provider, or mandatory MFA.
+
+## Native iOS client compatibility
+
+The public repository contains the server, not the native iOS source. The
+existing client API contract is preserved: cookie authentication, stable
+client-name session reuse, session tokens, claim/complete idempotency, station
+selection, and range-based audio delivery.
+
+The authenticated read-only endpoint `GET /api/validation/ios` returns the
+server version, schema version, and compatibility contract for P5 client
+validation. Native clients that do not send browser `Origin`/`Referer` headers
+are not subject to the browser CSRF header requirement.
+
+## Backup, restore, and upgrades
+
+Back up while the container is running:
+
+```sh
+docker compose exec dj-t python scripts/djt_backup.py backup \
+  --db /data/djt.sqlite3 \
+  --out /data/backups/djt.sqlite3
+docker compose exec dj-t python scripts/djt_backup.py verify \
+  --db /data/backups/djt.sqlite3
+```
+
+Also copy the entire `/data` volume for artwork, caches, secrets, and the setup
+state. To restore, stop the container first, then use `djt_backup.py restore`
+with `--force`; never restore over a live database.
+
+Upgrade procedure:
+
+```sh
+docker compose pull
+docker compose up -d --no-build
+docker compose logs -f dj-t
+```
+
+Schema migrations are additive. Back up before every upgrade. Existing chart
+evidence, commentary history, and cached audio remain in place; new provider or
+chart configuration may create new cache entries.
+
+## Chart data
+
+No Billboard-derived chart dataset is included in the repository or image. This
+removes the unresolved chart-data redistribution blocker from the distributable
+artifact.
+
+Operators may supply an optional local chart bundle with `DJT_CHART_DATA`; see
+`docs/CHART_DATA.md`. Existing installations retain previously imported chart
+evidence during upgrades even if the optional bundle is removed. Station
+generation continues without chart data, with limited/no-chart behavior rather
+than unrelated tracks being presented as verified hits.
+
+## Troubleshooting
+
+**Setup token is missing** — run `docker compose logs dj-t | grep
+initial_setup_token`. The token only exists while no enabled administrator
+exists. To recover an incomplete setup after deleting the file, restart the
+container.
+
+**Container is unhealthy** — check `docker compose logs dj-t`; confirm `/data`
+is writable and `/music` exists. The health check calls `/api/health`, which is
+public.
+
+**No tracks after setup** — confirm the music mount is not empty and has read
+permission for UID `10001` (or your `PUID`). Start a scan from the admin UI or
+restart with `DJT_SCAN_ON_START=1`.
+
+**Permission errors on `/data`** — set `PUID`/`PGID` to the owner of the host
+directory, or `chown -R 10001:10001` the data directory.
+
+**Can’t sign in after an upgrade** — existing cookie sessions remain valid; the
+CSRF cookie is issued on the next authenticated status request. Rate-limited
+logins reset when the container restarts. There is no remote account-recovery
+flow; keep a backup and use a trusted local recovery procedure if credentials
+are lost.
+
+**AI provider tests fail** — verify the endpoint from inside the container,
+check the key path, and use **Test connection** in the AI providers screen.
+Provider failure does not stop playback.
+
+**Reverse proxy stream issues** — disable proxy buffering for the application
+and allow long read timeouts.
+
+## Development and tests
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
 pip install -r requirements-dev.txt
-pytest -q
+pytest
 ```
 
-The runtime image installs only `requirements.txt`.
+The runtime image installs only `requirements.txt`. The GitHub Actions workflows
+run regression tests and prepare multi-arch container builds; publication to
+GHCR requires an explicit authorized workflow run.
 
-## Security
-
-This is a self-hosted household/family radio server, not a hardened
-multi-tenant SaaS platform. First-run setup uses a one-time token from the
-container logs; login/bootstrap attempts are rate limited; browser cookie
-sessions use CSRF and origin checks; playback sessions are owned per account.
-Do not expose the container directly to the public internet. Use a trusted
-HTTPS reverse proxy, keep the admin interface private, and review
-`SECURITY.md` before deployment.
-
-## Licensing
+## Licensing and provider terms
 
 DJ-T is distributed under **GPL-3.0-or-later**. See `LICENSE`, `NOTICE`,
-`THIRD_PARTY_NOTICES.md`, and `docs/LICENSING.md` for dependency, FFmpeg,
-chart-data, and corresponding-source obligations.
+`THIRD_PARTY_NOTICES.md`, `docs/LICENSING.md`, and
+`docs/PRODUCTION_MIGRATION.md`.
 
-The public source does not include production data, personal voice assets,
-credentials, downloaded lyrics, or owner infrastructure details.
+The public source and image exclude production data, personal voice assets,
+credentials, downloaded lyrics, provider response caches, and chart data.
+Optional metadata, lyrics, weather, LLM, TTS, and chart sources are
+operator-configured and subject to their own terms. See
+`docs/PROVIDER_TERMS.md`.
+
+DJ-T is not affiliated with or endorsed by any chart publisher, music service,
+AI provider, or hardware vendor.

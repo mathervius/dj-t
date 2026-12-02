@@ -1,16 +1,16 @@
-"""Bundled, cached music-chart knowledge.
+"""Optional, cached music-chart knowledge.
 
-The bundle contains distinct Billboard chart indexes: Hot 100, Pop Airplay,
-Hot Rock Songs, Hot Country Songs, R&B/Hip-Hop Songs, and year-end Alternative
-Airplay. It is deliberately local-first: the gzip seed is bundled with the app,
-imported into SQLite once, matched to local recordings once, and then reused by
-station creation and selection.
+The public server does not include a chart dataset. An operator may supply a
+compatible local gzip/JSON bundle through ``DJT_CHART_DATA``; it is imported
+into SQLite once, matched to local recordings, and reused by station creation
+and selection. Existing cached evidence is preserved when no bundle is present.
 """
 from __future__ import annotations
 
 import gzip
 import json
 import logging
+import os
 import re
 import threading
 from collections import defaultdict
@@ -25,7 +25,9 @@ logger = logging.getLogger("djt.knowledge")
 BUNDLE_SOURCE = "billboard_music_charts"
 DEFAULT_SOURCE = "billboard_hot_100"
 VERSION = 3
-DATA_PATH = Path(__file__).with_name("data") / "billboard_music_charts.json.gz"
+# Chart data is not distributable with the public server. Operators may supply a
+# compatible gzip/JSON bundle at this path or through DJT_CHART_DATA.
+CHART_DATA_ENV = "DJT_CHART_DATA"
 
 CHART_SOURCES = {
     "billboard_hot_100": {
@@ -87,9 +89,32 @@ def ensure_schema(conn) -> None:
     conn.executescript(MUSIC_KNOWLEDGE_SCHEMA)
 
 
-def _seed_payload() -> dict:
-    with gzip.open(DATA_PATH, "rt", encoding="utf-8") as handle:
+def chart_data_path(explicit: str | Path | None = None) -> Path | None:
+    if explicit:
+        return Path(explicit).expanduser()
+    value = os.environ.get(CHART_DATA_ENV, "").strip()
+    return Path(value).expanduser() if value else None
+
+
+def _seed_payload(path: Path) -> dict:
+    if path.suffix.lower() == ".gz":
+        with gzip.open(path, "rt", encoding="utf-8") as handle:
+            return json.load(handle)
+    with path.open("r", encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def _seed_fingerprint(path: Path | None) -> dict:
+    if path is None:
+        return {}
+    try:
+        stat = path.stat()
+    except OSError:
+        return {"path": str(path), "missing": True}
+    return {
+        "path": str(path), "size": int(stat.st_size),
+        "mtime_ns": int(stat.st_mtime_ns),
+    }
 
 
 def _artist_variants(value: str | None) -> dict[str, float]:
@@ -243,9 +268,19 @@ def _summary(conn, state: dict | None = None) -> dict:
     }
 
 
-def ensure_music_knowledge(conn, *, force: bool = False) -> dict:
-    """Import and match the bundled chart index once; reuse SQLite thereafter."""
+def ensure_music_knowledge(conn, *, force: bool = False,
+                          data_path: str | Path | None = None) -> dict:
+    """Import and match an optional operator-supplied chart index.
+
+    The public image does not contain chart data. Existing evidence imported by
+    an older installation is preserved and rematched; a missing or removed
+    bundle never deletes rows from SQLite. A fresh installation without chart
+    data reports ``unavailable`` so normal station generation can continue
+    without a chart gate.
+    """
     ensure_schema(conn)
+    path = chart_data_path(data_path)
+    fingerprint = _seed_fingerprint(path)
     with _LOCK:
         state = _state(conn)
         track_count = int(conn.execute(
@@ -260,39 +295,66 @@ def ensure_music_knowledge(conn, *, force: bool = False) -> dict:
         hit_count = int(conn.execute(
             "SELECT count(*) FROM music_hit_tracks"
         ).fetchone()[0])
+        same_seed = (not path) or details.get("data_fingerprint") == fingerprint
         if (
             not force
             and state is not None
-            and state.get("status") == "ready"
-            and int(state.get("version") or 0) == VERSION
             and same_tracks
-            and (int(state.get("matched_tracks") or 0) == 0 or hit_count > 0)
+            and same_seed
+            and (
+                (state.get("status") == "ready"
+                 and int(state.get("version") or 0) == VERSION
+                 and (int(state.get("matched_tracks") or 0) == 0 or hit_count > 0))
+                or state.get("status") == "unavailable"
+            )
         ):
             return _summary(conn, state)
 
         now = now_iso()
-        try:
-            payload = _seed_payload()
-            records = list(payload.get("records") or [])
-        except Exception as exc:
-            logger.exception("music_knowledge_seed_failed")
-            conn.execute(
-                """INSERT INTO music_research_state(
-                       source,status,version,records,matched_entries,matched_tracks,
-                       last_error,imported_at,matched_at,details_json)
-                   VALUES(?,?,?,?,?,?,?,?,?,?)
-                   ON CONFLICT(source) DO UPDATE SET
-                       status=excluded.status, last_error=excluded.last_error,
-                       details_json=excluded.details_json""",
-                (BUNDLE_SOURCE, "error", VERSION, 0, 0, 0, str(exc)[:500], None, None, "{}"),
-            )
+        payload = None
+        records: list = []
+        seed_error = None
+        if path is not None:
+            try:
+                payload = _seed_payload(path)
+                records = list(payload.get("records") or [])
+            except Exception as exc:
+                seed_error = exc
+                logger.warning(
+                    "music_knowledge_seed_unavailable path=%s category=%s",
+                    path, type(exc).__name__,
+                )
+
+        existing_evidence = int(conn.execute(
+            "SELECT count(*) FROM music_evidence"
+        ).fetchone()[0])
+        if payload is None and existing_evidence == 0:
+            status = "error" if seed_error is not None else "unavailable"
+            last_error = str(seed_error)[:500] if seed_error is not None else None
+            with tx(conn):
+                conn.execute(
+                    """INSERT INTO music_research_state(
+                           source,status,version,records,matched_entries,matched_tracks,
+                           last_error,imported_at,matched_at,details_json)
+                       VALUES(?,?,?,?,?,?,?,?,?,?)
+                       ON CONFLICT(source) DO UPDATE SET
+                           status=excluded.status, last_error=excluded.last_error,
+                           details_json=excluded.details_json""",
+                    (BUNDLE_SOURCE, status, VERSION, 0, 0, 0, last_error,
+                     None, None, json.dumps({"track_count": track_count,
+                                            "data_fingerprint": fingerprint})),
+                )
             return _summary(conn)
 
         needs_import = (
-            force
-            or state is None
-            or state.get("status") != "ready"
-            or int(state.get("version") or 0) != VERSION
+            payload is not None
+            and (
+                force
+                or state is None
+                or state.get("status") != "ready"
+                or int(state.get("version") or 0) != VERSION
+                or not same_seed
+            )
         )
         if needs_import:
             with tx(conn):
@@ -337,15 +399,15 @@ def ensure_music_knowledge(conn, *, force: bool = False) -> dict:
                             payload.get("fetched_at"), now, now,
                         ),
                     )
+
         evidence_rows = conn.execute(
             """SELECT id,source,artist,title,artist_key,title_key,year_start,year_end,
                       peak_position,weeks_on_chart
                FROM music_evidence ORDER BY id"""
         ).fetchall()
-        if not needs_import:
-            with tx(conn):
-                conn.execute("DELETE FROM track_music_evidence")
-                conn.execute("DELETE FROM music_hit_tracks")
+        with tx(conn):
+            conn.execute("DELETE FROM track_music_evidence")
+            conn.execute("DELETE FROM music_hit_tracks")
         matches, grouped = _match_records(conn, evidence_rows)
         evidence_by_id = {int(row["id"]): row for row in evidence_rows}
         with tx(conn):
@@ -383,6 +445,15 @@ def ensure_music_knowledge(conn, *, force: bool = False) -> dict:
             )
             matched_entries = len(grouped)
             matched_tracks = len({item["track_id"] for item in matches if item["preferred"]})
+            imported_at = (state or {}).get("imported_at") or now
+            source_commit = (
+                payload.get("source_commit") if payload is not None
+                else (details or {}).get("source_commit")
+            )
+            evidence_type = (
+                "billboard_music_charts" if payload is not None
+                else (details or {}).get("evidence_type") or "operator_chart_data"
+            )
             conn.execute(
                 """INSERT INTO music_research_state(
                        source,status,version,records,matched_entries,matched_tracks,
@@ -395,17 +466,18 @@ def ensure_music_knowledge(conn, *, force: bool = False) -> dict:
                        imported_at=excluded.imported_at, matched_at=excluded.matched_at,
                        details_json=excluded.details_json""",
                 (
-                    BUNDLE_SOURCE, "ready", VERSION, len(records), matched_entries,
-                    matched_tracks, None, now, now,
+                    BUNDLE_SOURCE, "ready", VERSION,
+                    len(records) if payload is not None else len(evidence_rows),
+                    matched_entries, matched_tracks, None, imported_at, now,
                     json.dumps({
                         "track_count": track_count,
-                        "source_commit": payload.get("source_commit"),
-                        "evidence_type": "billboard_music_charts",
+                        "source_commit": source_commit,
+                        "evidence_type": evidence_type,
+                        "data_fingerprint": fingerprint if payload is not None else (details or {}).get("data_fingerprint", {}),
                     }),
                 ),
             )
         return _summary(conn)
-
 
 def invalidate_track_evidence(conn, track_id: int) -> None:
     """Remove chart matches for a recording whose identity tags changed.

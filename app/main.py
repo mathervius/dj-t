@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from . import (accounts, ai_providers, catalog, commentary, director, enrichment,
                metadata, ratelimit, sessions, setup, stations, streamers, transcode)
 from .config import Config
-from .db import connect, init_db, now_iso, tx
+from .db import SCHEMA_VERSION, connect, init_db, now_iso, tx
 from .enrich import backfill_metadata
 from .playout import PlayerRegistry
 from .scanner import ScanManager, recover_interrupted_scans
@@ -633,6 +633,35 @@ def create_app(config: Config | None = None) -> FastAPI:
             "tracks": int(tracks),
             "scan": scans.status(),
             "version": cfg.version,
+        }
+
+    @app.get("/api/validation/ios")
+    def ios_validation(request: Request, conn=Depends(get_db)):
+        """Read-only P5 compatibility contract for the released iOS client."""
+        user = _auth_user(request)
+        if user is None:
+            raise HTTPException(status_code=401, detail="authentication required")
+        return {
+            "ok": True,
+            "purpose": "native iOS compatibility validation for P5",
+            "server_version": cfg.version,
+            "schema_version": SCHEMA_VERSION,
+            "auth_mode": "cookie",
+            "authenticated": True,
+            "user": {
+                "id": int(user["id"]),
+                "username": user["username"],
+                "is_admin": bool(user["is_admin"]),
+            },
+            "contract": {
+                "session_token_field": True,
+                "claim_idempotent": True,
+                "complete_idempotent": True,
+                "stable_name_reuse": True,
+                "stream_token_bearer": True,
+                "browser_origin_not_required": True,
+            },
+            "time": now_iso(),
         }
 
     @app.get("/api/auth/status")

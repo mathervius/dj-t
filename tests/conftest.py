@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import gzip
+import json
 import shutil
 import socket
 import subprocess
@@ -153,8 +155,45 @@ STATION_ARTISTS = [
 ]
 
 
+def write_test_chart_bundle(path: Path) -> Path:
+    """Small operator-supplied chart fixture; never real chart data."""
+    records = []
+    sources = {
+        "billboard_hot_100": ("hot_100", "billboard_hot_100_chart_success", 1985),
+        "billboard_pop_songs": ("pop_songs", "billboard_pop_airplay", 2005),
+        "billboard_hot_rock_songs": ("hot_rock_songs", "billboard_hot_rock_songs", 2015),
+        "billboard_hot_country_songs": ("hot_country_songs", "billboard_hot_country_songs", 1975),
+        "billboard_hot_rnb_hiphop_songs": ("hot_rnb_hiphop_songs", "billboard_hot_rnb_hiphop_songs", 1999),
+        "billboard_alternative_airplay": ("alternative_airplay", "billboard_alternative_year_end", 2010),
+    }
+    for index, (source, (chart, evidence_type, year)) in enumerate(sources.items()):
+        artist = f"Chart Fixture Artist {index}"
+        title = f"Chart Fixture Song {index}"
+        records.append({
+            "source": source, "chart": chart, "evidence_type": evidence_type,
+            "artist": artist, "title": title,
+            "artist_key": artist.casefold(), "title_key": title.casefold(),
+            "chart_years": [year], "year_start": year, "year_end": year,
+            "peak_position": 10 + index, "weeks_on_chart": 4,
+            "weeks_at_no1": 0, "first_chart_date": f"{year}-01-01",
+            "last_chart_date": f"{year}-12-31",
+        })
+    payload = {
+        "schema": 1, "source": "operator_test_chart",
+        "source_label": "Synthetic operator chart fixture",
+        "fetched_at": "2026-01-01",
+        "notes": ["Synthetic test data; not a redistributed chart dataset."],
+        "records": records,
+        "sources": {source: {"repo": "test", "license": "test-only"}
+                    for source in sources},
+    }
+    with gzip.open(path, "wt", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+    return path
+
+
 @pytest.fixture()
-def station_library(tmp_path: Path) -> Config:
+def station_library(tmp_path: Path, monkeypatch) -> Config:
     """64 short tracks: 8 artists x 8 tracks, mixed genres/eras and safety states."""
     music = tmp_path / "music"
     data = tmp_path / "data"
@@ -217,6 +256,8 @@ def station_library(tmp_path: Path) -> Config:
     cfg.ensure_dirs()
     init_db(cfg.db_path)
     Scanner(cfg).scan(full=True)
+    chart_path = write_test_chart_bundle(tmp_path / "operator-chart-test.json.gz")
+    monkeypatch.setenv("DJT_CHART_DATA", str(chart_path))
     return cfg
 
 

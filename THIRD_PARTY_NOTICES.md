@@ -50,19 +50,13 @@ These are not installed in the runtime image:
   enable non-free FFmpeg libraries. Redistributors must preserve the Debian
   package notices and provide corresponding source as required by GPL/LGPL.
 
-## Bundled chart-derived data
+## Chart data
 
-`app/data/billboard_music_charts.json.gz` is a compact derived chart index. Its
-provenance and source commits are documented in
-`app/data/CHART_SOURCES.md`. Sources include:
-
-- `rwd-billboard-data` (MIT)
-- `chartscraper` (GPL-3.0)
-- `billboard-charts` parser (MIT)
-
-The derived bundle is distributed under GPL-3.0-or-later with the project, with
-the source links/commits retained in `CHART_SOURCES.md`. The chart data remains
-subject to any underlying chart publisher terms; see `docs/LICENSING.md`.
+No chart-derived dataset is bundled or distributed with DJ-T. The disputed
+Billboard-derived bundle is excluded from the repository, image, and public Git
+history. Optional operator-supplied bundles via `DJT_CHART_DATA` are not part of
+the DJ-T distribution; see `app/data/CHART_SOURCES.md`, `docs/CHART_DATA.md`, and
+`docs/LICENSING.md`.
 
 ## Optional external services and data
 

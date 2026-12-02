@@ -19,11 +19,10 @@ first public release.
   GPL-2.0-or-later, and the default Debian packages are effectively GPL-2.0+.
   GPLv2+ can be used under GPLv3. The image does not enable non-free external
   FFmpeg libraries.
-- **chartscraper-derived chart data — GPL-3.0.** Compatible with the project
-  license. Source links, pinned commits, and provenance are retained in
-  `app/data/CHART_SOURCES.md`.
-- **rwd-billboard-data and billboard-charts parser — MIT.** Compatible; notices
-  retained.
+- **Chart data — not distributed.** The public repository, image, and Git
+  history exclude the Billboard-derived bundle. Source/provenance notes remain
+  in `app/data/CHART_SOURCES.md`; operators may supply optional local data
+  under their own rights. See `docs/CHART_DATA.md`.
 - **FastAPI, Starlette, Pydantic, Uvicorn, AnyIO, h11, Click, idna, certifi,
   websockets, uvloop, httptools, watchfiles, python-dotenv, PyYAML** — MIT, BSD,
   PSF/MPL-compatible licenses. See `THIRD_PARTY_NOTICES.md`.
@@ -39,10 +38,10 @@ GPL-covered binaries. The release process must provide:
    at the same version/tag.
 2. The Debian source package references (or a written offer) for FFmpeg and
    other GPL/LGPL-covered Debian packages in the image.
-3. The chart-data source references and pinned commits documented in
-   `app/data/CHART_SOURCES.md`.
-4. `LICENSE`, `NOTICE`, and `THIRD_PARTY_NOTICES.md` inside the image and in the
+3. `LICENSE`, `NOTICE`, and `THIRD_PARTY_NOTICES.md` inside the image and in the
    source repository.
+4. If an operator supplies optional chart data outside the public image, that
+   data is not part of the distributed corresponding source.
 
 The public repository is not yet published. No image may be pushed until this
 source/notice process is part of the release workflow.
@@ -62,19 +61,15 @@ The following are excluded from the public server repository and image:
 The public source contains no personal voice assets, credentials, production
 data, or infrastructure details.
 
-## Chart data caveat
+## Chart data status
 
-The code-level provenance is compatible with GPLv3, but the underlying chart
-facts may be subject to chart-publisher terms independent of the source
-repository's software license. The current bundle is retained for the baseline;
-before a public image is published, the owner should either:
+The disputed Billboard-derived dataset has been removed from the public
+repository, container image, and public Git history. DJ-T supports optional
+operator-supplied local chart bundles through `DJT_CHART_DATA`; those bundles
+are not redistributed by the project and remain the operator's responsibility.
 
-- keep the bundle with the documented source/notice obligations and obtain any
-  required publisher permission, or
-- move chart data to an optional, separately licensed data pack.
-
-Do not describe the chart bundle as legal advice or as a blanket permission to
-redistribute Billboard content.
+The importer preserves existing SQLite chart evidence during upgrades even when
+no bundle is present. See `docs/CHART_DATA.md`. Do not treat source provenance as a blanket permission to redistribute Billboard content.
 
 ## Optional provider data
 

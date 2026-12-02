@@ -1,0 +1,55 @@
+name: Regression tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install system audio tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+      - name: Compile
+        run: python -m compileall -q app tests
+      - name: JavaScript syntax
+        run: node --check app/static/app.js
+      - name: Run regression suite
+        run: pytest
+      - name: Validate Compose file
+        run: docker compose config >/dev/null
+      - name: Build single-architecture image
+        run: docker build -t dj-t:ci .
+      - name: Smoke test container
+        run: |
+          mkdir -p "$RUNNER_TEMP/dj-t-data" "$RUNNER_TEMP/dj-t-music"
+          sudo chown -R 10001:10001 "$RUNNER_TEMP/dj-t-data" "$RUNNER_TEMP/dj-t-music"
+          docker run -d --name dj-t-ci \
+            -p 18080:8080 \
+            -v "$RUNNER_TEMP/dj-t-music:/music:ro" \
+            -v "$RUNNER_TEMP/dj-t-data:/data" \
+            -e DJT_SCAN_ON_START=0 \
+            dj-t:ci
+          for i in $(seq 1 30); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/api/health || true)
+            [ "$status" = "200" ] && break
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18080/api/health
+          docker rm -f dj-t-ci

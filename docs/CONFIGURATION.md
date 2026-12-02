@@ -54,6 +54,18 @@ readable CSRF cookie/header pair. Native clients that do not send browser
 `Origin`/`Referer` headers remain compatible. Login and setup failures are rate
 limited in memory; rate-limit state resets when the container restarts.
 
+## Optional chart data
+
+No chart dataset is included. A compatible operator-supplied JSON or gzip JSON
+bundle may be mounted and imported.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `DJT_CHART_DATA` | empty | Absolute path to a local chart bundle; see `docs/CHART_DATA.md` |
+
+The import is cached in SQLite and re-matched when the track count or bundle
+fingerprint changes. Removing the bundle does not delete existing evidence.
+
 ## AI, commentary, and TTS
 
 See `docs/AI_PROVIDERS.md` for supported APIs, discovery, testing, and cache

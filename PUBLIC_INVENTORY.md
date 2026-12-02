@@ -8,8 +8,7 @@ native iOS client is intentionally maintained separately for now.
 | Path | Purpose | Distribution note |
 |---|---|---|
 | `app/` | FastAPI server, static PWA, database schema, scanner, playback, enrichment, AI provider adapters | GPL-3.0-or-later |
-| `app/data/billboard_music_charts.json.gz` | Derived chart evidence | GPL-3.0-or-later with provenance; see `docs/LICENSING.md` |
-| `app/data/CHART_SOURCES.md` | Chart source provenance and pinned commits | Retained in image |
+| `app/data/CHART_SOURCES.md` | Optional chart-data source/provenance notes | Retained; no dataset |
 | `scripts/djt_backup.py` | SQLite backup/verify/restore helper | Included |
 | `scripts/m4_validate.py` | Development catalog validation helper | Included for contributors |
 | `tests/` | Automated regression tests and synthetic fixtures | Included; no production data |
@@ -20,7 +19,9 @@ native iOS client is intentionally maintained separately for now.
 | `requirements-dev.txt` | Test/development dependencies | Included for contributors |
 | `pyproject.toml` | Project metadata and dependency groups | Included |
 | `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` | Project and dependency notices | Included |
-| `README.md`, `SECURITY.md`, `docs/` | Public documentation, including setup, AI provider, migration, security, and licensing guidance | Included |
+| `README.md`, `SECURITY.md`, `docs/` | Public documentation, including setup, AI provider, chart data, migration, security, and licensing guidance | Included |
+| `docs/screenshots/` | Desktop/mobile screenshots from synthetic test data | Included |
+| `.github/workflows/` | Regression, multi-arch build, and authorized-publication workflow definitions | Included; workflows are not publication authorization |
 
 ## Excluded
 
@@ -39,13 +40,15 @@ native iOS client is intentionally maintained separately for now.
 | `data/`, `music/`, `backups/`, caches, logs | Runtime/user data |
 | `.venv/`, `__pycache__/`, `.pytest_cache/`, editor/tool state | Build/runtime artifacts |
 | `*.wav`, private reference voices, audition audio | Personal voice assets |
+| `app/data/billboard_music_charts.json.gz` | Disputed derived chart bundle; excluded from repository, image, and public history |
 | Any production enrichment, lyrics, or downloaded provider caches | User/provider data and licensing risk |
 
 ## Source provenance
 
 - Application code and static assets are original DJ-T project code except for
   documented third-party components in `THIRD_PARTY_NOTICES.md`.
-- Chart data provenance is retained in `app/data/CHART_SOURCES.md`.
+- No chart dataset is included; operators may supply an optional local bundle
+  through `DJT_CHART_DATA` and are responsible for its rights.
 - `app/static/silence.mp3` is generated utility audio, not a music asset.
 - No production database, personal library, account data, or private voice
   sample is included.

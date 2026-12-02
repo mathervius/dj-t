@@ -43,3 +43,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Optional operator-supplied chart bundles (never redistributed)
+app/data/billboard_music_charts*

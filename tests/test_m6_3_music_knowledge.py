@@ -9,13 +9,13 @@ def test_billboard_knowledge_imports_once_and_is_cached(station_library):
     try:
         first = knowledge.ensure_music_knowledge(conn)
         assert first["status"] == "ready"
-        assert first["records"] >= 60000
+        assert first["records"] == 6
         assert conn.execute(
             "SELECT count(*) FROM music_evidence"
         ).fetchone()[0] == first["records"]
         assert conn.execute(
             "SELECT count(*) FROM music_evidence WHERE source='billboard_hot_100'"
-        ).fetchone()[0] >= 30000
+        ).fetchone()[0] == 1
         imported_at = first["imported_at"]
         second = knowledge.ensure_music_knowledge(conn)
         assert second["status"] == "ready"

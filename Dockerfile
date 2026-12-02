@@ -1,4 +1,15 @@
+# DJ-T self-hosted server. Multi-arch base image; the same Dockerfile is used
+# for linux/amd64 and linux/arm64 release builds.
 FROM python:3.12-slim-bookworm
+
+ARG BUILD_VERSION=dev
+ARG VCS_REF=unknown
+
+LABEL org.opencontainers.image.title="DJ-T" \
+      org.opencontainers.image.description="Self-hosted music radio server" \
+      org.opencontainers.image.version="${BUILD_VERSION}" \
+      org.opencontainers.image.revision="${VCS_REF}" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
@@ -8,7 +19,7 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
 COPY app ./app
 COPY scripts ./scripts
@@ -27,4 +38,6 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3).read()"
 
-CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
+STOPSIGNAL SIGTERM
+
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080", "--no-access-log", "--timeout-graceful-shutdown", "20"]

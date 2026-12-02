@@ -38,3 +38,6 @@ compose.demo.yaml
 
 !app/data/
 !app/data/**
+
+# Optional operator-supplied chart bundles (never redistributed)
+app/data/billboard_music_charts*

@@ -47,6 +47,12 @@ cache entries may be created because cache identity now includes provider,
 model, voice, endpoint, and persona information. Do not delete the old cache or
 history rows.
 
+Previously imported chart evidence lives in SQLite and is preserved by the
+schema upgrade even though the public image no longer bundles chart data. If a
+local chart bundle is still desired, mount it separately and set
+`DJT_CHART_DATA`; do not copy the old bundle into the public repository or
+image.
+
 ## Voice configuration
 
 Legacy environment names are accepted as migration aliases. The safest path is

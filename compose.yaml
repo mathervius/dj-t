@@ -1,10 +1,19 @@
+# Generic single-container deployment. Copy this file, set MUSIC_DIR/DATA_DIR
+# (or DJT_IMAGE after a release image is available), then:
+#   docker compose up -d
+#
+# For a source checkout:
+#   docker compose up -d --build
 services:
   dj-t:
+    image: "${DJT_IMAGE:-dj-t:local}"
     build:
       context: .
-    image: dj-t:local
-    container_name: dj-t
+      args:
+        BUILD_VERSION: "${DJT_VERSION:-dev}"
+    init: true
     restart: unless-stopped
+    stop_grace_period: 30s
     ports:
       - "${DJT_HOST_PORT:-8080}:8080"
     user: "${PUID:-10001}:${PGID:-10001}"
@@ -12,7 +21,8 @@ services:
       - "${MUSIC_DIR:-./music}:/music:ro"
       - "${DATA_DIR:-./data}:/data"
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       DJT_MUSIC_DIR: /music
       DJT_DATA_DIR: /data
@@ -26,6 +36,10 @@ services:
       timeout: 5s
       start_period: 20s
       retries: 3
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     logging:
       driver: json-file
       options:

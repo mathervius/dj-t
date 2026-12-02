@@ -36,7 +36,8 @@ Remaining limitations:
 - the `/stream/{token}` route is a bearer capability and sits outside the API
   cookie middleware;
 - no built-in TLS termination or external identity provider;
-- chart-data redistribution terms remain unresolved for publication.
+- no chart data is distributed; optional `DJT_CHART_DATA` bundles are the
+  operator's responsibility.
 
 Use a reverse proxy with request limits, TLS, and access controls appropriate to
 your deployment. Do not expose an instance publicly until you have reviewed the
