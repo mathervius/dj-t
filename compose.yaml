@@ -1,16 +1,12 @@
 # Generic single-container deployment. Copy this file, set MUSIC_DIR/DATA_DIR
-# (or DJT_IMAGE after a release image is available), then:
+# and DJT_IMAGE to a released image, then:
 #   docker compose up -d
 #
-# For a source checkout:
-#   docker compose up -d --build
+# Source checkouts add compose.build.yaml:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 services:
   dj-t:
     image: "${DJT_IMAGE:-dj-t:local}"
-    build:
-      context: .
-      args:
-        BUILD_VERSION: "${DJT_VERSION:-dev}"
     init: true
     restart: unless-stopped
     stop_grace_period: 30s

@@ -13,7 +13,8 @@ native iOS client is intentionally maintained separately for now.
 | `scripts/m4_validate.py` | Development catalog validation helper | Included for contributors |
 | `tests/` | Automated regression tests and synthetic fixtures | Included; no production data |
 | `Dockerfile` | Single-container build | Included |
-| `compose.yaml` | Generic local Compose example | Included |
+| `compose.yaml` | Generic release Compose deployment | Included |
+| `compose.build.yaml` | Source-checkout build override | Included for contributors |
 | `.env.example` | Generic configuration template | Included |
 | `requirements.txt` | Runtime dependencies | Included |
 | `requirements-dev.txt` | Test/development dependencies | Included for contributors |

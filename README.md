@@ -46,7 +46,7 @@ cp .env.example .env
 #   MUSIC_DIR=/absolute/path/to/music
 #   DATA_DIR=/absolute/path/to/dj-t-data
 #   PUID / PGID if the directories are owned by another host user
-docker compose up -d --build
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
 ### Install a released image
@@ -59,8 +59,10 @@ docker compose pull
 docker compose up -d --no-build
 ```
 
-The Compose file defaults to the local image tag `dj-t:local` for source
-checkouts. It requires no `.env` file; settings listed there are optional.
+The release Compose file defaults to the local image tag `dj-t:local`; set
+`DJT_IMAGE` to the released image when one is available. It requires no `.env`
+file; settings listed there are optional. Source checkouts use the
+`compose.build.yaml` override shown above.
 
 ### Get the setup token and finish setup
 

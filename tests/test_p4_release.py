@@ -134,6 +134,8 @@ def test_packaging_files_include_health_and_multiarch_support():
     assert "linux/amd64,linux/arm64" in container
     assert "push: ${{ inputs.publish }}" in container
     assert "pytest" in tests
+    assert Path("compose.build.yaml").is_file()
+    assert "build:" in Path("compose.build.yaml").read_text()
 
 
 def test_readme_covers_release_topics_and_uses_test_screenshots():

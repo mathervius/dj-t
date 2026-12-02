@@ -27,6 +27,10 @@ jobs:
   multiarch:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Configure the "release" environment with required reviewers before an
+    # authorized GHCR publication. Dry multi-arch builds use "ci".
+    environment:
+      name: ${{ inputs.publish && 'release' || 'ci' }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
@@ -38,11 +42,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Derive lowercase image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - name: Derive tags
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ steps.image.outputs.name }}
           tags: |
             type=raw,value=${{ inputs.tag }},enable=${{ inputs.publish }}
             type=raw,value=ci,enable=${{ !inputs.publish }}

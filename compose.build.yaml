@@ -1,0 +1,8 @@
+# Source-checkout override for building the local image.
+services:
+  dj-t:
+    build:
+      context: .
+      args:
+        BUILD_VERSION: "${DJT_VERSION:-dev}"
+        VCS_REF: "${DJT_VCS_REF:-unknown}"
