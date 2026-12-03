@@ -40,6 +40,26 @@ def test_ai_settings_persist_and_precedence(station_library):
         conn.close()
 
 
+def test_default_llm_budget_supports_reasoning_models():
+    assert ai_providers.DEFAULT_SETTINGS["llm"]["max_tokens"] == 2048
+
+
+def test_enabled_environment_flags_are_managed(station_library, monkeypatch):
+    conn = connect(station_library.db_path)
+    try:
+        monkeypatch.setenv("DJT_LLM_ENABLED", "1")
+        monkeypatch.setenv("DJT_TTS_ENABLED", "1")
+        monkeypatch.setenv("DJT_LLM_PROVIDER", "commandcode")
+        monkeypatch.setenv("DJT_TTS_PROVIDER", "openai_speech")
+        loaded = ai_providers.load_settings(conn, _cfg(station_library))
+        assert loaded["settings"]["llm"]["enabled"] is True
+        assert loaded["settings"]["tts"]["enabled"] is True
+        assert "llm.enabled" in loaded["managed"]
+        assert "tts.enabled" in loaded["managed"]
+    finally:
+        conn.close()
+
+
 def test_legacy_config_maps_to_provider_settings(station_library):
     conn = connect(station_library.db_path)
     try:

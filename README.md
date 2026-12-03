@@ -97,7 +97,9 @@ incomplete, so a restart during setup can continue with the same token.
 
 No provider is configured or required by default. Configure providers later from
 the administrator **AI providers** screen. See `docs/AI_PROVIDERS.md` for request
-shapes, precedence, discovery, and cache behavior.
+shapes, precedence, discovery, and cache behavior. Production cutover and native
+client validation checklists are in `docs/CUTOVER.md` and
+`docs/P5_VALIDATION.md`.
 
 | Type | Supported providers |
 |---|---|
@@ -252,6 +254,20 @@ Provider failure does not stop playback.
 
 **Reverse proxy stream issues** — disable proxy buffering for the application
 and allow long read timeouts.
+
+## Migration validation
+
+The public image includes `scripts/djt_migration_check.py`, which captures
+schema/integrity, record counts, stable identity keys, row fingerprints, and
+cache inventory from a copied database. Use it before and after upgrading a
+copy; never point it at the live database.
+
+```sh
+python scripts/djt_migration_check.py capture --db /data/djt.sqlite3 \
+  --data-dir /data --out /data/migration-before.json
+python scripts/djt_migration_check.py compare \
+  --before /data/migration-before.json --after /data/migration-after.json
+```
 
 ## Development and tests
 

@@ -38,7 +38,7 @@ DEFAULT_SETTINGS = {
         "model": "",
         "key_file": "",
         "timeout": 45.0,
-        "max_tokens": 300,
+        "max_tokens": 2048,
         "temperature": 0.7,
         "top_p": 1.0,
     },
@@ -69,6 +69,7 @@ DEFAULT_SETTINGS = {
 }
 
 ENV_MAP = {
+    ("llm", "enabled"): ("DJT_LLM_ENABLED",),
     ("llm", "provider"): ("DJT_LLM_PROVIDER",),
     ("llm", "endpoint"): ("DJT_LLM_ENDPOINT",),
     ("llm", "model"): ("DJT_LLM_MODEL",),
@@ -77,6 +78,7 @@ ENV_MAP = {
     ("llm", "max_tokens"): ("DJT_LLM_MAX_TOKENS",),
     ("llm", "temperature"): ("DJT_LLM_TEMPERATURE",),
     ("llm", "top_p"): ("DJT_LLM_TOP_P",),
+    ("tts", "enabled"): ("DJT_TTS_ENABLED",),
     ("tts", "provider"): ("DJT_TTS_PROVIDER", "DJT_COMMENTARY_TTS_PRIMARY"),
     ("tts", "fallback"): ("DJT_TTS_FALLBACK", "DJT_COMMENTARY_TTS_FALLBACK"),
     ("tts", "endpoint"): ("DJT_TTS_BASE_URL", "DJT_COMMENTARY_TTS_URL"),
@@ -351,7 +353,7 @@ def save_settings(conn, payload: dict, cfg: Config | None = None) -> dict:
     )
     normalized["weather"]["enabled"] = _as_bool(normalized["weather"]["enabled"])
     normalized["llm"]["timeout"] = _as_float(normalized["llm"]["timeout"], 45, 5, 300)
-    normalized["llm"]["max_tokens"] = _as_int(normalized["llm"]["max_tokens"], 300, 16, 4096)
+    normalized["llm"]["max_tokens"] = _as_int(normalized["llm"]["max_tokens"], 2048, 16, 4096)
     normalized["llm"]["temperature"] = _as_float(normalized["llm"]["temperature"], 0.7, 0, 2)
     normalized["llm"]["top_p"] = _as_float(normalized["llm"]["top_p"], 1.0, 0.01, 1.0)
     normalized["tts"]["timeout"] = _as_float(normalized["tts"]["timeout"], 120, 5, 600)
@@ -539,7 +541,7 @@ class OpenAICompatibleLLM:
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
                 ],
-                "max_tokens": int(self.settings.get("max_tokens", 300)),
+                "max_tokens": int(self.settings.get("max_tokens", 2048)),
                 "temperature": float(self.settings.get("temperature", 0.7)),
                 "top_p": float(self.settings.get("top_p", 1.0)),
                 "stream": False,
@@ -600,7 +602,7 @@ class OllamaLLM(OpenAICompatibleLLM):
                 "options": {
                     "temperature": float(self.settings.get("temperature", 0.7)),
                     "top_p": float(self.settings.get("top_p", 1.0)),
-                    "num_predict": int(self.settings.get("max_tokens", 300)),
+                    "num_predict": int(self.settings.get("max_tokens", 2048)),
                 },
             },
             headers={"Accept": "application/json", "User-Agent": "DJ-T/self-hosted"},

@@ -84,7 +84,7 @@ identity. No provider is configured by default.
 | `DJT_LLM_MODEL` | empty | Provider model |
 | `DJT_LLM_KEY_FILE` | empty | Protected key file |
 | `DJT_LLM_TIMEOUT` | `45` | Seconds |
-| `DJT_LLM_MAX_TOKENS` | `300` | Generation limit |
+| `DJT_LLM_MAX_TOKENS` | `2048` | Generation limit; reasoning models may need the higher default |
 | `DJT_LLM_TEMPERATURE` | `0.7` | Generation parameter |
 | `DJT_LLM_TOP_P` | `1.0` | Generation parameter |
 | `DJT_TTS_ENABLED` | `0` | Optional TTS |

@@ -33,7 +33,8 @@ endpoint
 model
 API key (admin credential)
 timeout
-max_tokens
+max_tokens (default 2048; reasoning models can consume
+substantial reasoning tokens)
 temperature
 top_p
 ```

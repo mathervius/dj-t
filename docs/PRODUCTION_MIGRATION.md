@@ -1,5 +1,8 @@
 # Production Migration Notes
 
+For the cutover and rollback sequence, see `docs/CUTOVER.md`. For the native
+client checklist, see `docs/P5_VALIDATION.md`.
+
 These notes describe how to move an existing DJ-T installation onto the public
 baseline **without changing the live installation** until the copy has been
 validated. The project maintainer should perform the cutover.

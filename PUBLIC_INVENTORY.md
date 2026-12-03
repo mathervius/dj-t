@@ -10,6 +10,7 @@ native iOS client is intentionally maintained separately for now.
 | `app/` | FastAPI server, static PWA, database schema, scanner, playback, enrichment, AI provider adapters | GPL-3.0-or-later |
 | `app/data/CHART_SOURCES.md` | Optional chart-data source/provenance notes | Retained; no dataset |
 | `scripts/djt_backup.py` | SQLite backup/verify/restore helper | Included |
+| `scripts/djt_migration_check.py` | Migration count/stable-identity/integrity comparison helper | Included |
 | `scripts/m4_validate.py` | Development catalog validation helper | Included for contributors |
 | `tests/` | Automated regression tests and synthetic fixtures | Included; no production data |
 | `Dockerfile` | Single-container build | Included |
@@ -20,7 +21,7 @@ native iOS client is intentionally maintained separately for now.
 | `requirements-dev.txt` | Test/development dependencies | Included for contributors |
 | `pyproject.toml` | Project metadata and dependency groups | Included |
 | `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` | Project and dependency notices | Included |
-| `README.md`, `SECURITY.md`, `docs/` | Public documentation, including setup, AI provider, chart data, migration, security, and licensing guidance | Included |
+| `README.md`, `SECURITY.md`, `docs/` | Public documentation, including setup, AI provider, chart data, cutover, native validation, security, and licensing guidance | Included |
 | `docs/screenshots/` | Desktop/mobile screenshots from synthetic test data | Included |
 | `.github/workflows/` | Regression, multi-arch build, and authorized-publication workflow definitions | Included; workflows are not publication authorization |
 
