@@ -41,10 +41,10 @@ def test_player_first_shell_has_stations_profile_and_up_next(station_library):
     assert 'id="sponsors-enabled"' not in html
 
     # The versioned shell assets exist and carry the new UI.
-    css = client.get("/static/style.css", params={"v": "m6.10.1"})
+    css = client.get("/static/style.css", params={"v": "m6.10.2"})
     assert css.status_code == 200
     assert "(max-width: 800px)" in css.text
-    js = client.get("/static/app.js", params={"v": "m6.10.1"})
+    js = client.get("/static/app.js", params={"v": "m6.10.2"})
     assert js.status_code == 200
     assert "/api/stations" in js.text
     assert "renderStationList" in js.text

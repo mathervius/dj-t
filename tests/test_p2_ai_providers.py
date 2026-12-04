@@ -54,6 +54,36 @@ def test_ai_settings_persist_and_precedence(station_library):
         conn.close()
 
 
+def test_provider_section_secret_is_used_for_authorization(
+    station_library, monkeypatch, tmp_path,
+):
+    key = tmp_path / "llm.key"
+    key.write_text("test-secret-key\n", encoding="utf-8")
+    key.chmod(0o600)
+    conn = connect(station_library.db_path)
+    try:
+        cfg = _cfg(station_library)
+        loaded = ai_providers.load_settings(conn, cfg)["settings"]
+        loaded["llm"].update({
+            "enabled": True, "provider": "openai_compatible",
+            "endpoint": "http://provider.invalid/v1", "model": "test-model",
+            "key_file": str(key),
+        })
+        provider = ai_providers.build_llm(loaded, cfg)
+        assert provider is not None
+        headers = ai_providers._headers(provider.settings, cfg, "llm")
+        assert headers.get("Authorization") == "Bearer test-secret-key"
+        captured = {}
+        def fake_json(url, **kwargs):
+            captured.update(kwargs)
+            return {"choices": [{"message": {"content": "{\\\"script\\\": \\\"hello\\\"}"}}]}
+        monkeypatch.setattr(ai_providers, "_http_json", fake_json)
+        provider.generate("system", "user")
+        assert captured["headers"]["Authorization"] == "Bearer test-secret-key"
+    finally:
+        conn.close()
+
+
 def test_default_llm_budget_supports_reasoning_models():
     assert ai_providers.DEFAULT_SETTINGS["llm"]["max_tokens"] == 2048
 

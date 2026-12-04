@@ -9,7 +9,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-APP_VERSION = "m6.10.1"
+APP_VERSION = "m6.10.2"
 
 
 def _env_bool(name: str, default: bool = False) -> bool:

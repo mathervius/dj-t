@@ -398,7 +398,11 @@ def _read_key(path: str | None) -> str | None:
 
 
 def secret_for(settings: dict, cfg: Config, target: str) -> str | None:
-    section = settings.get(target, {})
+    # Callers pass either the full settings tree or one provider section. The
+    # adapter request helpers pass the section, so accept both shapes instead of
+    # silently falling back to an empty environment key path.
+    nested = settings.get(target)
+    section = nested if isinstance(nested, dict) else settings
     path = section.get("key_file") or ""
     if not path and target == "llm":
         path = cfg.commentary_llm_key_file or ""
