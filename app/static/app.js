@@ -2503,6 +2503,9 @@
       badge.textContent = keyState || "No keys configured";
     }
     markAIManaged(managed);
+    const skip = $("ai-skip");
+    if (skip) skip.textContent = (llm.enabled || tts.enabled)
+      ? "Back to player" : "Skip for now — configure later";
     aiStatus(managed.length ? `Environment-managed: ${managed.join(", ")}` : "", false);
   }
 
@@ -2645,6 +2648,7 @@
   function wireAI() {
     $("ai-menu")?.addEventListener("click", openAI);
     $("ai-close")?.addEventListener("click", closeAI);
+    $("ai-skip")?.addEventListener("click", closeAI);
     $("ai-save")?.addEventListener("click", saveAISettings);
     $("ai-llm-test")?.addEventListener("click", () => testAI("llm"));
     $("ai-tts-test")?.addEventListener("click", () => testAI("tts"));

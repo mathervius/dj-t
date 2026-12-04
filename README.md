@@ -85,7 +85,8 @@ flow:
 2. Create the administrator account.
 3. Confirm the music folder and choose whether to index it in the background.
 4. Optionally open **AI providers** to configure LLM/TTS, DJ personality, and
-   weather; close it to enter the player.
+   weather. Use **Skip for now — configure later** (or **Back to player** after
+   configuration) to enter the player without AI.
 
 Existing installations with an enabled administrator bypass setup. Container
 restarts do not reopen administrator provisioning.

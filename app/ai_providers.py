@@ -344,7 +344,8 @@ def save_settings(conn, payload: dict, cfg: Config | None = None) -> dict:
                 normalized[section][key] = str(normalized[section][key] or "").strip()[:1000]
     normalized["persona"]["frequency"] = (
         normalized["persona"]["frequency"]
-        if normalized["persona"]["frequency"] in {"low", "normal", "high"} else "normal"
+        if normalized["persona"]["frequency"] in {"low", "normal", "high", ""}
+        else "normal"
     )
     normalized["llm"]["enabled"] = _as_bool(normalized["llm"]["enabled"])
     normalized["tts"]["enabled"] = _as_bool(normalized["tts"]["enabled"])

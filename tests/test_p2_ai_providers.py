@@ -16,6 +16,20 @@ def _cfg(library, **changes):
     return replace(library, **changes)
 
 
+def test_blank_fresh_install_ai_flags_do_not_lock_ui(station_library, monkeypatch):
+    conn = connect(station_library.db_path)
+    try:
+        monkeypatch.setenv("DJT_COMMENTARY_ENABLED", "")
+        monkeypatch.setenv("DJT_WEATHER_ENABLED", "")
+        loaded = ai_providers.load_settings(conn, _cfg(station_library))
+        assert loaded["settings"]["persona"]["commentary_enabled"] is False
+        assert loaded["settings"]["weather"]["enabled"] is False
+        assert "persona.commentary_enabled" not in loaded["managed"]
+        assert "weather.enabled" not in loaded["managed"]
+    finally:
+        conn.close()
+
+
 def test_ai_settings_persist_and_precedence(station_library):
     conn = connect(station_library.db_path)
     try:

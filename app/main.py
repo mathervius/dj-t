@@ -877,9 +877,9 @@ def create_app(config: Config | None = None) -> FastAPI:
                 "online": cfg.enrich_online,
             },
             "commentary": {
-                "enabled": commentary_manager.cfg.commentary_enabled,
+                "enabled": bool(getattr(commentary_manager, "enabled", False)),
                 "tts_configured": bool(getattr(commentary_manager, "tts", None)),
-                "weather_zip": cfg.commentary_weather_zip,
+                "weather_zip": getattr(commentary_manager, "weather_zip", ""),
             },
             "time": now_iso(),
         }
@@ -1058,7 +1058,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     @app.get("/api/commentary/status")
     def commentary_status(conn=Depends(get_db)):
         return {
-            "enabled": commentary_manager.cfg.commentary_enabled,
+            "enabled": bool(getattr(commentary_manager, "enabled", False)),
             "prepared": commentary_manager.prepared,
             "last_event": commentary_manager.last_event,
             "last_error": commentary_manager.last_error,

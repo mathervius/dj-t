@@ -1,9 +1,9 @@
 /* App-shell cache only. Audio streams and API calls are never cached. */
-const CACHE = "djt-shell-m6.10.0-v1";
+const CACHE = "djt-shell-m6.10.1-v1";
 const SHELL = [
   "/",
-  "/static/style.css?v=m6.10.0",
-  "/static/app.js?v=m6.10.0",
+  "/static/style.css?v=m6.10.1",
+  "/static/app.js?v=m6.10.1",
   "/manifest.webmanifest",
   "/static/icon.svg",
   "/static/silence.mp3",
