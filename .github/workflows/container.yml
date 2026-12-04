@@ -12,12 +12,12 @@ on:
         description: "Image tag for an authorized publication"
         required: false
         type: string
-        default: "edge"
+        default: "1.0.0"
       version:
         description: "Build version label"
         required: false
         type: string
-        default: "dev"
+        default: "1.0.0"
 
 permissions:
   contents: read

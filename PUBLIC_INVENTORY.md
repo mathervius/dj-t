@@ -24,6 +24,8 @@ native iOS client is intentionally maintained separately for now.
 | `README.md`, `SECURITY.md`, `docs/` | Public documentation, including setup, AI provider, chart data, cutover, native validation, security, and licensing guidance | Included |
 | `docs/screenshots/` | Desktop/mobile screenshots from synthetic test data | Included |
 | `.github/workflows/` | Regression, multi-arch build, and authorized-publication workflow definitions | Included; workflows are not publication authorization |
+| `.github/REPOSITORY_DESCRIPTION.md` | GitHub description/topics copy | Included |
+| `.github/RELEASE_NOTES_1.0.0.md` | Initial public release notes | Included |
 
 ## Excluded
 

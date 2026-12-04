@@ -1290,7 +1290,7 @@ def _tts_engine(cfg: Config, name: str):
         if not cfg.commentary_openai_model or not cfg.commentary_openai_voice:
             return None
         return OpenAIRealtimeTTS(cfg) if _read_key(cfg.commentary_openai_key_file) else None
-    if name in {"chatterbox_reference", "chatterbox_reference"}:
+    if name == "chatterbox_reference":
         if not cfg.commentary_tts_url or not cfg.commentary_chatterbox_reference:
             return None
         return ChatterboxTTS(

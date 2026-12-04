@@ -100,7 +100,6 @@ ENV_MAP = {
 
 LEGACY_PROVIDER_ALIASES = {
     "chatterbox_reference": "chatterbox",
-    "chatterbox_reference": "chatterbox",
     "openai_marin": "openai_realtime",
     "openai_speech_compatible": "openai_speech",
 }

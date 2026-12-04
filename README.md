@@ -2,6 +2,8 @@
 
 **Your music. Your AI. Your radio.**
 
+**Version 1.0.0**
+
 DJ-T is a free, community-oriented, self-hosted music radio server. It indexes
 your local library and turns it into a continuous, server-owned listening
 experience for the bundled web player and compatible native clients.
@@ -180,8 +182,12 @@ existing client API contract is preserved: cookie authentication, stable
 client-name session reuse, session tokens, claim/complete idempotency, station
 selection, and range-based audio delivery.
 
+The native iOS app is available on the App Store:
+[DJ-T](https://apps.apple.com/us/app/dj-t/id6836889176). It is optional; the web
+player works in a normal browser.
+
 The authenticated read-only endpoint `GET /api/validation/ios` returns the
-server version, schema version, and compatibility contract for P5 client
+server version, schema version, and compatibility contract for native-client
 validation. Native clients that do not send browser `Origin`/`Referer` headers
 are not subject to the browser CSRF header requirement.
 
