@@ -20,7 +20,7 @@ native iOS client is intentionally maintained separately for now.
 | `requirements.txt` | Runtime dependencies | Included |
 | `requirements-dev.txt` | Test/development dependencies | Included for contributors |
 | `pyproject.toml` | Project metadata and dependency groups | Included |
-| `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` | Project and dependency notices | Included |
+| `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `SOURCE_OFFER.md` | Project, dependency, and corresponding-source notices | Included |
 | `README.md`, `SECURITY.md`, `docs/` | Public documentation, including setup, AI provider, chart data, cutover, native validation, security, and licensing guidance | Included |
 | `docs/screenshots/` | Desktop/mobile screenshots from synthetic test data | Included |
 | `.github/workflows/` | Regression, multi-arch build, and authorized-publication workflow definitions | Included; workflows are not publication authorization |

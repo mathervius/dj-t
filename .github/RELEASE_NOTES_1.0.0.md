@@ -21,8 +21,8 @@ First public server release of DJ-T: **Your music. Your AI. Your radio.**
 ```sh
 mkdir -p dj-t/data dj-t/music
 cd dj-t
-curl -O https://raw.githubusercontent.com/<OWNER>/DJ-T/main/compose.yaml
-# configure DJT_IMAGE and paths in .env; then:
+curl -O https://raw.githubusercontent.com/mathervius/dj-t/main/compose.yaml
+# set DJT_IMAGE=ghcr.io/mathervius/dj-t:1.0.0 and configure paths in .env; then:
 docker compose pull
 docker compose up -d --no-build
 docker compose logs dj-t | grep initial_setup_token
@@ -39,10 +39,17 @@ Open the web UI, complete first-run setup, and create a station. AI is optional.
 - Existing installations: schema 12 upgrades to 13; use a consistent data copy
   and retain rollback material
 
-## Known release decisions
+## Corresponding source
 
-- GitHub repository and GHCR publication have not been performed yet.
-- The owner must choose the final GHCR namespace and image tags.
+The complete DJ-T source and Dockerfile are published with this release under
+GPL-3.0-or-later. Source locations for Debian/base-image components, FFmpeg, and
+Mutagen are recorded in `SOURCE_OFFER.md` in the repository and image.
+
+## Publication decision
+
+- Proposed GitHub repository: `mathervius/dj-t`
+- Proposed image: `ghcr.io/mathervius/dj-t:1.0.0`
+- Publication remains subject to owner approval.
 - Optional provider services and chart bundles remain the operator's
   responsibility; no credentials or chart dataset are bundled.
 - No commercial support, uptime guarantee, or hosted service is offered.

@@ -40,7 +40,9 @@ GPL-covered binaries. The release process must provide:
    other GPL/LGPL-covered Debian packages in the image.
 3. `LICENSE`, `NOTICE`, and `THIRD_PARTY_NOTICES.md` inside the image and in the
    source repository.
-4. If an operator supplies optional chart data outside the public image, that
+4. `SOURCE_OFFER.md` inside the image and repository records the source
+   locations for DJ-T, Debian/base-image components, FFmpeg, and Mutagen.
+5. If an operator supplies optional chart data outside the public image, that
    data is not part of the distributed corresponding source.
 
 The public repository is not yet published. No image may be pushed until this
