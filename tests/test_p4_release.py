@@ -148,7 +148,7 @@ def test_readme_covers_release_topics_and_uses_test_screenshots():
         "Running without AI",
         "Music library",
         "Reverse proxy and HTTPS",
-        "Native iOS client compatibility",
+        "Native iOS app",
         "Backup, restore, and upgrades",
         "Troubleshooting",
         "Licensing and provider terms",
@@ -159,3 +159,6 @@ def test_readme_covers_release_topics_and_uses_test_screenshots():
     assert "commercial support" in readme.lower()
     assert (Path("docs/screenshots") / "player-desktop.jpg").is_file()
     assert (Path("docs/screenshots") / "player-mobile.jpg").is_file()
+    assert "apps.apple.com/us/app/dj-t/id6836889176" in readme
+    assert "docs/screenshots/app-store-badge.svg" in readme
+    assert (Path("docs/screenshots") / "app-store-badge.svg").is_file()

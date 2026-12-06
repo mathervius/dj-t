@@ -2,11 +2,19 @@
 
 **Your music. Your AI. Your radio.**
 
-**Version 1.0.0**
+<p>
+  <a href="https://apps.apple.com/us/app/dj-t/id6836889176">
+    <img src="docs/screenshots/app-store-badge.svg" alt="Download on the App Store" height="48">
+  </a>
+</p>
 
 DJ-T is a free, community-oriented, self-hosted music radio server. It indexes
 your local library and turns it into a continuous, server-owned listening
-experience for the bundled web player and compatible native clients.
+experience for the bundled web player and the native iPhone/iPad app.
+
+The native iOS app is **free** and connects to **your own DJ-T server** — your
+library, your stations, your accounts, and your network. There is no hosted DJ-T
+service and no subscription.
 
 DJ-T is a hobby project, not a commercial service. There is no guaranteed
 availability, hosted offering, or commercial support commitment.
@@ -22,13 +30,18 @@ Screenshots use synthetic test music and test station names.
 ## Features
 
 - Local-library scanning and metadata extraction
+- **Automatic metadata and lyrics enrichment**, plus lyrics-based **Work Safe**
+  filtering for family/shop playback
+- **Natural-language station creation** — describe a station such as
+  “90s alternative with deeper cuts” or “heavy music like Tool and Chevelle”
+- **Shared station library** — the household can use the same stations while
+  each account keeps its own playback session and queue
 - SQLite-backed catalog, stations, queues, and play history
 - Server-paced/client-paced playback with finite-file range delivery
-- Shared station library with per-account playback sessions
 - Optional DJ commentary, weather, and TTS
 - Admin UI for users, stations, metadata, enrichment, Active Streamers, and AI
   providers
-- Optional metadata, lyrics, and chart evidence from operator-configured sources
+- Optional operator-supplied chart evidence
 - One all-in-one container; no external database, broker, or inference engine
 - Works fully without AI or cloud services
 
@@ -40,31 +53,36 @@ Screenshots use synthetic test music and test station names.
 - A music directory readable by the container
 - A writable application-data directory
 
+### Install the released image
+
+```sh
+mkdir -p dj-t/music dj-t/data
+cd dj-t
+curl -O https://raw.githubusercontent.com/mathervius/dj-t/main/compose.yaml
+cat > .env <<EOF
+MUSIC_DIR=$PWD/music
+DATA_DIR=$PWD/data
+DJT_IMAGE=ghcr.io/mathervius/dj-t:1.0.0
+EOF
+docker compose pull
+docker compose up -d
+```
+
+Put your music in `dj-t/music`, then continue with the setup token below. If the
+folders are owned by another host user, set `PUID` and `PGID` in `.env` to that
+user and group.
+
 ### Install from a source checkout
 
 ```sh
 cp .env.example .env
-# Edit .env and set at minimum:
-#   MUSIC_DIR=/absolute/path/to/music
-#   DATA_DIR=/absolute/path/to/dj-t-data
-#   PUID / PGID if the directories are owned by another host user
+# Edit .env and set MUSIC_DIR, DATA_DIR, and optionally PUID/PGID.
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
-### Install a released image
-
-Once an image has been published by an authorized release, set `DJT_IMAGE` in
-`.env` and run:
-
-```sh
-docker compose pull
-docker compose up -d --no-build
-```
-
-The release Compose file defaults to the local image tag `dj-t:local`; set
-`DJT_IMAGE` to the released image when one is available. It requires no `.env`
-file; settings listed there are optional. Source checkouts use the
-`compose.build.yaml` override shown above.
+The release Compose file defaults to the published `ghcr.io/mathervius/dj-t:1.0.0`
+image. `.env.example` documents optional settings; only the two host paths are
+required for a normal LAN install.
 
 ### Get the setup token and finish setup
 
@@ -100,9 +118,8 @@ incomplete, so a restart during setup can continue with the same token.
 
 No provider is configured or required by default. Configure providers later from
 the administrator **AI providers** screen. See `docs/AI_PROVIDERS.md` for request
-shapes, precedence, discovery, and cache behavior. Production cutover and native
-client validation checklists are in `docs/CUTOVER.md` and
-`docs/P5_VALIDATION.md`.
+shapes, precedence, discovery, and cache behavior. Provider terms and migration notes are in `docs/PROVIDER_TERMS.md` and
+`docs/PRODUCTION_MIGRATION.md`.
 
 | Type | Supported providers |
 |---|---|
@@ -175,16 +192,23 @@ server {
 Review `SECURITY.md` before exposing an instance. The app does not bundle TLS
 termination, an identity provider, or mandatory MFA.
 
-## Native iOS client compatibility
+## Native iOS app
+
+<p>
+  <a href="https://apps.apple.com/us/app/dj-t/id6836889176">
+    <img src="docs/screenshots/app-store-badge.svg" alt="Download on the App Store" height="48">
+  </a>
+</p>
+
+[DJ-T on the App Store](https://apps.apple.com/us/app/dj-t/id6836889176) is free
+and connects to your own DJ-T server. Point it at your server URL and sign in
+with an account you created there. The native app is optional; the web player
+works in a normal browser.
 
 The public repository contains the server, not the native iOS source. The
 existing client API contract is preserved: cookie authentication, stable
 client-name session reuse, session tokens, claim/complete idempotency, station
 selection, and range-based audio delivery.
-
-The native iOS app is available on the App Store:
-[DJ-T](https://apps.apple.com/us/app/dj-t/id6836889176). It is optional; the web
-player works in a normal browser.
 
 The authenticated read-only endpoint `GET /api/validation/ios` returns the
 server version, schema version, and compatibility contract for native-client

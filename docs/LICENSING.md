@@ -11,10 +11,13 @@ first public release.
 
 ## Verified compatibility
 
+- **Base image pinned:** `python:3.12-slim-bookworm` at digest
+  `sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df`
+  (Python 3.12.16, Debian bookworm, libc6 2.36-9+deb12u14).
 - **Mutagen 1.47.0 — GPL-2.0-or-later.** The “or later” option permits use under
   GPLv3. Mutagen is imported by the scanner and lyrics code and is part of the
   runtime image.
-- **FFmpeg Debian package — GPL-2.0+ default binaries.** Debian’s copyright file
+- **FFmpeg Debian package 7:5.1.9-0+deb12u1 — GPL-2.0+ default binaries.** Debian’s copyright file
   states that most FFmpeg is LGPL-2.1-or-later, some optional parts are
   GPL-2.0-or-later, and the default Debian packages are effectively GPL-2.0+.
   GPLv2+ can be used under GPLv3. The image does not enable non-free external
