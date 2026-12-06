@@ -52,6 +52,7 @@ jobs:
           images: ${{ steps.image.outputs.name }}
           tags: |
             type=raw,value=${{ inputs.tag }},enable=${{ inputs.publish }}
+            type=raw,value=latest,enable=${{ inputs.publish }}
             type=raw,value=ci,enable=${{ !inputs.publish }}
       - name: Build linux/amd64 and linux/arm64
         uses: docker/build-push-action@v6
