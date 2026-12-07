@@ -26,6 +26,7 @@ native iOS client is intentionally maintained separately for now.
 | `.github/workflows/` | Regression, multi-arch build, and authorized-publication workflow definitions | Included; workflows are not publication authorization |
 | `.github/REPOSITORY_DESCRIPTION.md` | GitHub description/topics copy | Included |
 | `.github/RELEASE_NOTES_1.0.0.md` | Initial public release notes | Included |
+| `.github/RELEASE_NOTES_1.0.1.md` | 1.0.1 maintenance release notes | Included |
 
 ## Excluded
 

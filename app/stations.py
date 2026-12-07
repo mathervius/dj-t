@@ -1941,11 +1941,56 @@ def refresh_legacy_profiles(conn: sqlite3.Connection) -> int:
         # keep their exact-genre identity; never turn them into saved stations.
         if profile.get("ephemeral"):
             continue
-        if (
+        current_parser = (
             int(profile.get("version", 1)) >= 2
-            and int(profile.get("director_version", 0)) >= director.DIRECTOR_VERSION
             and int(profile.get("parser_version", 0)) >= PARSER_VERSION
-        ):
+        )
+        current_director = (
+            int(profile.get("director_version", 0)) >= director.DIRECTOR_VERSION
+        )
+        if current_parser and current_director:
+            continue
+        # A similarity-model change does not invalidate the saved station
+        # identity. Re-parse only genuinely old profiles; otherwise refresh just
+        # the related-artist evidence and keep explicit exclusions, era, lanes,
+        # and any custom station name intact.
+        if current_parser:
+            updated = dict(profile)
+            if updated.get("artists"):
+                limit = {0: 32, 1: 40, 2: 40, 3: 40}.get(
+                    int(row["discovery"]), 32,
+                )
+                try:
+                    related_detail = director.similar_artists(
+                        conn, list(updated.get("artists") or []),
+                        discovery=int(row["discovery"]), limit=limit,
+                    )
+                except Exception:
+                    logger.exception(
+                        "station_related_refresh_failed station=%s", row["id"],
+                    )
+                    continue
+                excluded_lower = {
+                    name.lower() for name in updated.get("exclude_artists", [])
+                }
+                related_detail = [
+                    item for item in related_detail
+                    if item["name"].lower() not in excluded_lower
+                ]
+                updated["related_detail"] = related_detail
+                updated["related_artists"] = [
+                    item["name"] for item in related_detail
+                ]
+            updated["director_version"] = director.DIRECTOR_VERSION
+            updated["method"] = director.SIMILARITY_METHOD
+            parsed_with = dict(updated.get("parsed_with") or {})
+            parsed_with["director_version"] = director.DIRECTOR_VERSION
+            updated["parsed_with"] = parsed_with
+            conn.execute(
+                "UPDATE stations SET profile_json=?, updated_at=? WHERE id=?",
+                (json.dumps(updated, ensure_ascii=False), now_iso(), row["id"]),
+            )
+            changed += 1
             continue
         try:
             parsed = parse_profile(
@@ -3040,6 +3085,26 @@ def _lane_match_indices(profile: dict, row: sqlite3.Row, discovery: int) -> list
     return matched
 
 
+def _seed_rotation_state(
+    recent_artists: Iterable[str], seed_artists: set[str], *,
+    planned: int = 0,
+) -> tuple[int, int]:
+    """Return (recent seed count, allowed seed count) for a bounded window.
+
+    The selector may run with one-track queue top-ups. A fixed batch quota then
+    degenerates into a 100% seed quota. Use the recent artist context instead so
+    the same target holds for single tracks and full previews. ``planned`` lets
+    a full refill/preview budget its seed slots across the tracks it is about
+    to add instead of judging only the already-played window.
+    """
+    window = [str(a).lower() for a in recent_artists if a][:8]
+    budget = len(window) + max(0, int(planned))
+    if budget <= 0:
+        return 0, 1
+    cap = max(1, int(budget * 0.25 + 0.5))
+    return sum(1 for artist in window if artist in seed_artists), cap
+
+
 def _score_row(
     row: sqlite3.Row,
     *,
@@ -3070,6 +3135,17 @@ def _score_row(
 
     if artist in seed_artists:
         score += 30
+        recent_seed_count, seed_cap = _seed_rotation_state(recent_artists, seed_artists)
+        if recent_seed_count >= seed_cap:
+            # Keep the named artist recognisable without turning a long queue
+            # or a one-track top-up into a two-artist loop.
+            score -= 45
+            reasons.append("seed rotation cap")
+        elif seed_cap - recent_seed_count <= 1:
+            # One reserved slot at most: do not let the seed bonus outrank the
+            # whole related pool, or the next slot is always the seed again.
+            score -= 8
+            reasons.append("seed rotation reserve")
         reasons.append("core artist")
     elif artist in related:
         score += 14
@@ -3291,7 +3367,7 @@ def select_tracks(
     seed_target = 0
     seed_interval = 1
     seed_selected = 0
-    if seed_artists:
+    if seed_artists and count >= 4:
         seed_pool_size = sum(
             1 for row in pool
             if (row["artist"] or "").lower() in seed_artists
@@ -3302,6 +3378,11 @@ def select_tracks(
                 max(1, int(count * 0.25 + 0.5)),
             )
             seed_interval = max(1, count // seed_target)
+    if seed_artists:
+        recent_seed_count, seed_cap = _seed_rotation_state(
+            recent_artist_list, seed_artists, planned=count,
+        )
+        seed_target = min(seed_target, max(0, seed_cap - recent_seed_count))
     knowledge_required = bool((profile.get("knowledge") or {}).get("require_verified"))
     knowledge_sources = [str((profile.get("knowledge") or {}).get("source") or "")] if knowledge_required else []
     knowledge_scores = knowledge.evidence_scores(
@@ -3365,9 +3446,13 @@ def select_tracks(
         # If the seed is blocked by artist spacing, the normal lane proceeds
         # and the quota is retried at the next interval.
         seed_lower = {a.lower() for a in seed_artists}
+        recent_seed_count, seed_cap = _seed_rotation_state(
+            recent_artist_list, seed_artists,
+        )
         if (
             seed_target
             and seed_selected < seed_target
+            and recent_seed_count < seed_cap
             and len(selected) % seed_interval == 0
         ):
             seed_scored = [
@@ -3425,7 +3510,13 @@ def select_tracks(
     # The per-pick quota can miss a slot when artist spacing blocks the seed at
     # exactly the due interval. Fill the remaining target from the seed pool so
     # an eight-track refill still meaningfully features its named artist.
-    if seed_target and seed_selected < seed_target:
+    recent_seed_count, seed_cap = _seed_rotation_state(
+        recent_artist_list, seed_artists,
+    )
+    if (
+        seed_target and seed_selected < seed_target
+        and recent_seed_count < seed_cap
+    ):
         seed_rows = [
             row for row in pool
             if (row["artist"] or "").lower() in seed_lower

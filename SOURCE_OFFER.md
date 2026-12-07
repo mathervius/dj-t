@@ -1,20 +1,20 @@
 # Corresponding Source and Third-Party Source References
 
-DJ-T 1.0.0 is distributed under **GPL-3.0-or-later**.
+DJ-T 1.0.1 is distributed under **GPL-3.0-or-later**.
 
 ## DJ-T source
 
 The complete corresponding DJ-T server source, Dockerfile, build instructions,
-and notices for the published 1.0.0 images are available at:
+and notices for the published 1.0.1 images are available at:
 
 ```text
-https://github.com/mathervius/dj-t/tree/v1.0.0
+https://github.com/mathervius/dj-t/tree/v1.0.1
 ```
 
 The images were built from that source with:
 
 ```sh
-docker build --build-arg BUILD_VERSION=1.0.0 -t dj-t:1.0.0 .
+docker build --build-arg BUILD_VERSION=1.0.1 -t dj-t:1.0.1 .
 ```
 
 ## Exact runtime base and system components
@@ -39,7 +39,7 @@ Debian package copyright files are installed in the image under
 
 ## Runtime Python dependencies
 
-Exact runtime versions from the 1.0.0 image:
+Exact runtime versions from the 1.0.1 image:
 
 ```text
 fastapi==0.115.6

@@ -29,14 +29,16 @@ from .genres import (
 
 logger = logging.getLogger("djt.director")
 
-DIRECTOR_VERSION = 15
-SIMILARITY_METHOD = "local_music_features_v15"
-SIMILARITY_VERSION = 15
+DIRECTOR_VERSION = 16
+SIMILARITY_METHOD = "local_music_features_v16"
+SIMILARITY_VERSION = 16
 SIMILARITY_MAX_AGE_DAYS = 30
 SIMILARITY_THRESHOLD = 0.52
 
-# Families that are too broad to establish similarity by themselves.
-BROAD_FAMILIES = {"rock", "pop", "alternative", "indie", "electronic", "other"}
+# Families that are too broad to establish similarity by themselves. Metal is
+# broad as a family, but repeated subgenre phrases such as "nu metal",
+# "metalcore", or "post-grunge" remain specific style evidence.
+BROAD_FAMILIES = {"rock", "pop", "alternative", "indie", "electronic", "metal", "other"}
 # Single-word genre terms that are only broad family labels. Multi-word phrases
 # such as "alternative metal" remain useful evidence.
 _GENERIC_TOKENS = set(FAMILY_LABELS) | {
@@ -46,9 +48,17 @@ _GENERIC_TOKENS = set(FAMILY_LABELS) | {
 _GENERIC_PHRASES = set(_GENERIC_TOKENS) | {
     "alternative rock", "hard rock", "pop rock", "indie rock", "classic rock",
     "rock and roll", "rock n roll", "heavy metal", "punk rock", "pop punk",
-    "alternative metal", "rap rock", "rap metal", "metal rock", "electronic pop",
+    "rap rock", "rap metal", "metal rock", "electronic pop",
     "pop electronic", "contemporary pop", "adult contemporary",
     "alternative and indie", "alternative indie", "hardcore", "heavy",
+    # Nationality, location, and decade tags are not musical style. They must
+    # not become a shared "specific phrase" just because two artists are from
+    # the same country or era.
+    "american", "british", "english", "usa", "us", "uk", "canadian",
+    "australian", "swedish", "sweden", "german", "irish", "scottish",
+    "welsh", "norwegian", "finnish", "japanese", "french", "italian",
+    "spanish", "brazilian", "50s", "60s", "70s", "80s", "90s", "00s", "10s",
+    "1950s", "1960s", "1970s", "1980s", "1990s", "2000s", "2010s", "2020s",
 }
 
 
@@ -203,13 +213,26 @@ def _load_features(conn: sqlite3.Connection) -> dict[str, dict]:
         except (TypeError, ValueError):
             genres = []
         for item in genres:
+            count = None
             if isinstance(item, dict):
+                count = item.get("count")
                 item = item.get("name")
             phrase = normalize_text(str(item or ""))
-            if phrase and phrase not in _GENERIC_PHRASES:
-                feature["specific_phrases"].add(phrase)
-                feature["phrases"].add(phrase)
-                feature["tokens"].update(phrase.split())
+            if not phrase or phrase in _GENERIC_PHRASES:
+                continue
+            # Enrichment providers occasionally attach a single stray tag
+            # ("thrash metal" on a glam band). Require repeated support so one
+            # bad tag cannot create a station-wide artist relationship.
+            if count is not None:
+                try:
+                    count = int(count)
+                except (TypeError, ValueError):
+                    count = None
+            if count is not None and count < max(2, int(feature["count"] * 0.05)):
+                continue
+            feature["specific_phrases"].add(phrase)
+            feature["phrases"].add(phrase)
+            feature["tokens"].update(phrase.split())
         feature["specific_tokens"] = feature["tokens"] - _GENERIC_TOKENS
         try:
             families = json.loads(row["families_json"] or "[]")
@@ -260,17 +283,6 @@ def _score_features(a: dict, b: dict) -> dict:
     shared_primary = a["primary_families"] & b["primary_families"]
     shared_specific = a["specific_families"] & b["specific_families"]
     shared_phrases = a["specific_phrases"] & b["specific_phrases"]
-    valid_phrases = set()
-    for phrase in shared_phrases:
-        phrase_families = set(detect_families(phrase)) - BROAD_FAMILIES
-        if not phrase_families:
-            continue
-        # The phrase must be supported by a primary identity on at least one
-        # side. A generic rock/pop tag cannot turn "blues rock" into a match.
-        if (phrase_families & a["primary_families"]) or (
-            phrase_families & b["primary_families"]
-        ):
-            valid_phrases.add(phrase)
     shared_tokens = a["specific_tokens"] & b["specific_tokens"]
     seed_clusters = {
         identity_cluster(family) for family in a["families"] if identity_cluster(family)
@@ -282,11 +294,19 @@ def _score_features(a: dict, b: dict) -> dict:
     identity_compatible = bool(
         seed_clusters and candidate_clusters and candidate_clusters <= seed_clusters
     )
-    # Phrase-family evidence bridges one-sided tag granularity: one artist may
-    # carry "blues rock" while a compatible artist only has the Blues family.
-    # Require the other artist's *dominant* family to intersect the specific
-    # (non-broad) family named by the phrase, so generic rock/pop membership
-    # cannot open the gate by itself.
+    # A shared specific style phrase is direct evidence, including phrases that
+    # map only to a broad family ("nu metal", "metalcore", "post-grunge").
+    # Broad family membership alone is still not enough.
+    # Shared specific phrases already exclude generic family labels and
+    # nationality/decade tags. They are the evidence that lets two post-grunge
+    # or two nu-metal artists relate even though their only shared family is
+    # the broad Metal family.
+    shared_style_phrases = {
+        phrase for phrase in shared_phrases if identity_compatible
+    }
+    # One-sided phrase-family bridging covers tags like "blues rock" on one
+    # artist and a plain Blues family on the other. It deliberately excludes
+    # broad families so "nu metal" cannot bridge every metal act together.
     phrase_family_matches: list[dict] = []
     seen_phrase_families: set[tuple[str, str]] = set()
     for source, other in ((a, b), (b, a)):
@@ -294,9 +314,9 @@ def _score_features(a: dict, b: dict) -> dict:
             families = set(detect_families(phrase)) - BROAD_FAMILIES
             if not families:
                 continue
-            if int(other.get("count") or 0) < 8:
-                # One-track compilations and featured-artist credits are too
-                # weak to establish a station-wide artist relationship.
+            if int(other.get("count") or 0) < 3:
+                # One-track compilation and featured-artist credits are too
+                # weak to establish a station-wide relationship.
                 continue
             overlap = families & set(other.get("primary_families", set()))
             for family in sorted(overlap):
@@ -329,26 +349,24 @@ def _score_features(a: dict, b: dict) -> dict:
         energy_score = 0.0
 
     score = 0.0
-    # Shared specific family is the primary musical-identity evidence. Broad
-    # rock/pop membership alone is intentionally not sufficient.
+    # Shared specific family (punk, blues, jazz, ...) is the primary
+    # musical-identity evidence. Broad rock/pop/alternative/metal membership
+    # alone is intentionally not sufficient.
     if shared_specific:
         score += 0.55
-    if valid_phrases:
-        # A repeated specific genre phrase (grunge, industrial, vocal jazz,
-        # thrash metal) is meaningful stylistic lineage even when the broad
-        # family is not specific enough on its own. A direct shared phrase is
-        # strong enough to survive a meaningful era gap (for example older and
-        # newer blues-rock artists).
+    if shared_style_phrases:
+        # Repeated specific style phrases are meaningful lineage even when the
+        # family is broad (nu metal, metalcore, post-grunge, skate punk).
         score += 0.55
     if phrase_family_evidence:
         score += 0.55
-    score += 0.10 * min(1.0, len(valid_phrases) / 3.0)
+    score += 0.10 * min(1.0, len(shared_style_phrases) / 3.0)
     score += 0.10 * _jaccard(a["specific_tokens"], b["specific_tokens"])
     score += 0.10 * era_score
     score += 0.05 * energy_score
     if influence:
         score += 0.45
-    if not shared_specific and not shared_phrases and not influence and not phrase_family_evidence:
+    if not shared_specific and not shared_style_phrases and not influence and not phrase_family_evidence:
         # Culture/era/mood can never make a broad-family-only relation positive.
         score = min(score, 0.20)
     score = round(min(1.0, score), 4)
@@ -356,7 +374,7 @@ def _score_features(a: dict, b: dict) -> dict:
         "shared_families": sorted(shared_families),
         "shared_dominant_families": sorted(shared_dominant),
         "shared_specific_families": sorted(shared_specific),
-        "shared_genre_phrases": sorted(valid_phrases)[:12],
+        "shared_genre_phrases": sorted(shared_style_phrases)[:12],
         "shared_specific_terms": sorted(shared_tokens)[:12],
         "phrase_family_matches": phrase_family_matches[:8],
         "identity_compatible": identity_compatible,
@@ -364,7 +382,7 @@ def _score_features(a: dict, b: dict) -> dict:
         "energy_gap": round(energy_gap, 3) if energy_gap is not None else None,
         "influence": influence,
         "broad_family_only": (
-            not (shared_specific or valid_phrases or influence or phrase_family_evidence)
+            not (shared_specific or shared_style_phrases or influence or phrase_family_evidence)
             or (not identity_compatible and not influence)
         ),
         "note": (
@@ -373,7 +391,7 @@ def _score_features(a: dict, b: dict) -> dict:
         ),
     }
     confidence = 0.54 + (0.12 if shared_specific else 0.0) + (
-        0.08 if shared_phrases else 0.0
+        0.08 if shared_style_phrases else 0.0
     ) + (0.08 if phrase_family_evidence else 0.0) + (0.12 if influence else 0.0)
     if evidence["broad_family_only"]:
         confidence = min(confidence, 0.35)
@@ -384,7 +402,7 @@ def _score_features(a: dict, b: dict) -> dict:
         "accepted": bool(
             (identity_compatible or influence)
             and score >= SIMILARITY_THRESHOLD
-            and (shared_specific or valid_phrases or influence or phrase_family_evidence)
+            and (shared_specific or shared_style_phrases or influence or phrase_family_evidence)
         ),
     }
 
@@ -467,7 +485,7 @@ def similar_artists(
     limit = limit or {0: 10, 1: 16, 2: 24, 3: 32}[discovery]
     threshold = {0: 0.52, 1: 0.50, 2: 0.47, 3: 0.44}[discovery]
     features = _load_features(conn)
-    merged: dict[str, dict] = {}
+    per_seed: list[list[dict]] = []
     for name in seeds:
         seed_key = normalize_text(name)
         seed = features.get(seed_key)
@@ -495,14 +513,41 @@ def similar_artists(
             matches.sort(key=lambda item: (-item["score"], item["name"].lower()))
             matches = matches[: max(limit * 2, 40)]
             _store(conn, seed_key, matches)
+        per_seed.append([
+            match for match in matches
+            if normalize_text(match["name"]) != seed_key
+        ])
+    # Multi-artist stations must not let one seed's large high-confidence
+    # neighbourhood crowd out another seed entirely. Reserve a fair share per
+    # seed, then fill remaining slots by score.
+    ordered: list[dict] = []
+    seen: set[str] = set()
+    quota = max(1, int(limit / max(1, len(per_seed))) if per_seed else limit)
+    for matches in per_seed:
+        taken = 0
         for match in matches:
             key = normalize_text(match["name"])
-            if key == seed_key:
+            if key in seen:
                 continue
-            previous = merged.get(key)
-            if previous is None or match["score"] > previous["score"]:
-                merged[key] = match
-    ordered = sorted(merged.values(), key=lambda item: (-item["score"], item["name"].lower()))
+            seen.add(key)
+            ordered.append(match)
+            taken += 1
+            if taken >= quota:
+                break
+    remainder = []
+    for matches in per_seed:
+        for match in matches:
+            key = normalize_text(match["name"])
+            if key in seen:
+                continue
+            remainder.append(match)
+    remainder.sort(key=lambda item: (-item["score"], item["name"].lower()))
+    for match in remainder:
+        if len(ordered) >= limit:
+            break
+        ordered.append(match)
+        seen.add(normalize_text(match["name"]))
+    ordered.sort(key=lambda item: (-item["score"], item["name"].lower()))
     return ordered[:limit]
 
 

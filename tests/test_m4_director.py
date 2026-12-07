@@ -255,3 +255,170 @@ def test_m4_multi_decade_and_negative_year_parsing(station_library):
         assert "rock" in excluded["profile"]["families"]
     finally:
         conn.close()
+
+
+def test_single_track_refill_does_not_force_seed_artist(station_library):
+    """Queue top-ups are often one track; that must not become a seed-only pick.
+
+    The live queue starts with 10 tracks, then tops up by one after most claims.
+    A quota computed from that one-item count becomes a 100% seed quota, which
+    is how an artist station collapsed into alternating seed artists.
+    """
+    conn = connect(station_library.db_path)
+    try:
+        station = _station(conn, "Alpha Rock", discovery=0)
+        row = stations.station_row(conn, station["id"])
+        profile = stations._load_profile(row)
+        profile["related_artists"] = [
+            "Beta Rock", "Gamma Pop", "Delta Soul", "Eta Folk",
+        ]
+        conn.execute(
+            "UPDATE stations SET profile_json=? WHERE id=?",
+            (json.dumps(profile), station["id"]),
+        )
+        row = stations.station_row(conn, station["id"])
+        picks: list[str] = []
+        recent_artists: list[str] = []
+        recent_ids: set[int] = set()
+        for _ in range(12):
+            items = stations.select_tracks(
+                conn, row, 1,
+                recent_track_ids=recent_ids,
+                recent_artists=recent_artists,
+                recent_albums=[],
+            )
+            assert items, "single-track refill should still find a track"
+            item = items[0]
+            picks.append(item["artist"])
+            track = conn.execute(
+                "SELECT id FROM tracks WHERE uid=?", (item["uid"],),
+            ).fetchone()
+            recent_ids.add(int(track["id"]))
+            recent_artists.insert(0, item["artist"])
+            recent_artists = recent_artists[:8]
+        assert "Alpha Rock" in picks
+        assert len(set(picks)) >= 3
+        assert picks.count("Alpha Rock") <= 4
+    finally:
+        conn.close()
+
+
+def _artist_features(
+    name: str,
+    *,
+    families: set[str],
+    dominant: set[str],
+    primary: set[str],
+    phrases: set[str],
+) -> dict:
+    return {
+        "artist": name,
+        "count": 40,
+        "families": families,
+        "primary_families": primary,
+        "dominant_families": dominant,
+        "specific_families": dominant - director.BROAD_FAMILIES,
+        "phrases": phrases,
+        "specific_phrases": phrases,
+        "tokens": set(),
+        "specific_tokens": set(),
+        "year_center": 2005.0,
+        "year_min": 2000,
+        "year_max": 2010,
+        "energy": 0.7,
+        "influences": set(),
+        "genres": sorted(phrases),
+    }
+
+
+def test_broad_metal_family_is_not_shared_similarity_evidence():
+    """Nu metal/post-grunge peers are related; unrelated metal subgenres are not."""
+    seed = _artist_features(
+        "Breaking Benjamin",
+        families={"alternative", "metal", "rock"},
+        dominant={"alternative", "metal"},
+        primary={"alternative", "metal"},
+        phrases={"nu metal", "post grunge"},
+    )
+    peer = _artist_features(
+        "Chevelle",
+        families={"alternative", "metal", "rock"},
+        dominant={"alternative", "metal"},
+        primary={"alternative", "metal"},
+        phrases={"nu metal"},
+    )
+    death_metal = _artist_features(
+        "Amon Amarth",
+        families={"metal"},
+        dominant={"metal"},
+        primary={"metal"},
+        phrases={"death metal", "melodic death metal", "viking metal"},
+    )
+    assert director._score_features(seed, peer)["accepted"] is True
+    rejected = director._score_features(seed, death_metal)
+    assert rejected["accepted"] is False
+    assert rejected["evidence"]["broad_family_only"] is True
+
+
+def test_multi_seed_similarity_reserves_each_seed(monkeypatch, station_library):
+    """One seed's large neighbourhood must not erase the other seed's peers."""
+    conn = connect(station_library.db_path)
+    try:
+        features = {
+            director.normalize_text("Seed A"): {"artist": "Seed A"},
+            director.normalize_text("Seed B"): {"artist": "Seed B"},
+        }
+        monkeypatch.setattr(director, "_load_features", lambda _conn: features)
+        monkeypatch.setattr(
+            director, "_store", lambda *args, **kwargs: None,
+        )
+
+        def cached(_conn, key, _limit):
+            if key == director.normalize_text("Seed A"):
+                return [
+                    {"name": f"A{index}", "score": 1.0, "confidence": 0.8,
+                     "evidence": {}}
+                    for index in range(1, 6)
+                ]
+            return [
+                {"name": f"B{index}", "score": 0.8, "confidence": 0.8,
+                 "evidence": {}}
+                for index in range(1, 6)
+            ]
+
+        monkeypatch.setattr(director, "_cached", cached)
+        result = director.similar_artists(
+            conn, ["Seed A", "Seed B"], discovery=0, limit=4,
+        )
+        names = {item["name"] for item in result}
+        assert {"A1", "A2"} <= names
+        assert {"B1", "B2"} <= names
+    finally:
+        conn.close()
+
+
+def test_similarity_version_refresh_keeps_saved_identity(station_library):
+    """A similarity-model bump refreshes related artists, not user filters."""
+    conn = connect(station_library.db_path)
+    try:
+        station = _station(
+            conn, "rock without Gamma Pop", discovery=0,
+        )
+        assert "Gamma Pop" in station["exclude_artists"]
+        row = stations.station_row(conn, station["id"])
+        profile = json.loads(row["profile_json"])
+        profile["director_version"] = director.DIRECTOR_VERSION - 1
+        conn.execute(
+            "UPDATE stations SET profile_json=? WHERE id=?",
+            (json.dumps(profile), station["id"]),
+        )
+        changed = stations.refresh_legacy_profiles(conn)
+        assert changed >= 1
+        refreshed = json.loads(
+            stations.station_row(conn, station["id"])["profile_json"]
+        )
+        assert refreshed["exclude_artists"] == ["Gamma Pop"]
+        assert refreshed["families"] == profile["families"]
+        assert refreshed["director_version"] == director.DIRECTOR_VERSION
+    finally:
+        conn.close()

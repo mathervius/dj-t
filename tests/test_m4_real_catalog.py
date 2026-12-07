@@ -125,9 +125,15 @@ def test_real_tool_unmatched_reference_and_chevelle_preserves_references():
         assert station["criteria"]["unmatched_artists"] == [unmatched]
         result = stations.playlist(conn, stations.station_row(conn, station["id"]), 50)
         assert result["count"] > 0
-        assert {item["artist"].lower() for item in result["items"]} <= {
-            "tool", "chevelle",
+        # Both named seeds and the accepted related pool stay inside the
+        # station's evidence gate. The pool can include several compatible
+        # artists, so assert membership in the station's own related list
+        # rather than requiring only the two seed names.
+        allowed = {
+            name.casefold()
+            for name in {"Tool", "Chevelle", *station["related_artists"]}
         }
+        assert {item["artist"].casefold() for item in result["items"]} <= allowed
     finally:
         conn.close()
 

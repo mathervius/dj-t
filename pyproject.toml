@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dj-t"
-version = "1.0.0"
+version = "1.0.1"
 description = "DJ-T — self-hosted music radio server"
 readme = "README.md"
 requires-python = ">=3.11"

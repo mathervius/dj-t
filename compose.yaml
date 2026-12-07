@@ -6,7 +6,7 @@
 #   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 services:
   dj-t:
-    image: "${DJT_IMAGE:-ghcr.io/mathervius/dj-t:1.0.0}"
+    image: "${DJT_IMAGE:-ghcr.io/mathervius/dj-t:1.0.1}"
     init: true
     restart: unless-stopped
     stop_grace_period: 30s

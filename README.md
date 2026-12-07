@@ -29,6 +29,8 @@ Screenshots use synthetic test music and test station names.
 
 ## Features
 
+- **Artist radio that stays varied** — named seeds remain regularly featured
+  without taking over the station over long playback
 - Local-library scanning and metadata extraction
 - **Automatic metadata and lyrics enrichment**, plus lyrics-based **Work Safe**
   filtering for family/shop playback
@@ -62,7 +64,7 @@ curl -O https://raw.githubusercontent.com/mathervius/dj-t/main/compose.yaml
 cat > .env <<EOF
 MUSIC_DIR=$PWD/music
 DATA_DIR=$PWD/data
-DJT_IMAGE=ghcr.io/mathervius/dj-t:1.0.0
+DJT_IMAGE=ghcr.io/mathervius/dj-t:1.0.1
 EOF
 docker compose pull
 docker compose up -d
@@ -80,7 +82,7 @@ cp .env.example .env
 docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
-The release Compose file defaults to the published `ghcr.io/mathervius/dj-t:1.0.0`
+The release Compose file defaults to the published `ghcr.io/mathervius/dj-t:1.0.1`
 image. `.env.example` documents optional settings; only the two host paths are
 required for a normal LAN install.
 
